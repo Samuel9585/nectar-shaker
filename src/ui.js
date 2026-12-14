@@ -86,10 +86,36 @@ export class GameApp {
   }
 
   start() {
+    this.clearModal();
     this.renderHome();
   }
 
+  clearModal() {
+    document.body.classList.remove('modal-open');
+    document.getElementById('result-modal')?.remove();
+  }
+
+  mountModal(modalHtml) {
+    this.clearModal();
+    if (!modalHtml) return;
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+    document.body.classList.add('modal-open');
+    const modal = document.getElementById('result-modal');
+    modal?.querySelector('#btn-again')?.addEventListener('click', () => {
+      this.engine.reset();
+      this.sliderValue = null;
+      this.blendProgress = 0;
+      this.clearModal();
+      this.renderStation();
+    });
+    modal?.querySelector('#btn-back')?.addEventListener('click', () => {
+      this.clearModal();
+      this.renderHome();
+    });
+  }
+
   renderHome() {
+    this.clearModal();
     const products = [...new Map(this.config.variants.map((v) => [v.levelId, v.productName])).entries()];
     this.root.innerHTML = `
       <div class="shell home">
@@ -214,13 +240,6 @@ export class GameApp {
         <ol class="steps">${stepList}</ol>
 
         <div class="workspace">
-          <aside class="panel shelf">
-            <h3>杯子选择区</h3>
-            <div class="mat-grid cups">${cupChoices}</div>
-            <h3>物料陈列</h3>
-            <div class="mat-grid">${matChoices}</div>
-          </aside>
-
           <main class="panel bench">
             <div class="toast ${e.lastTone}" id="toast">${e.lastMessage || step.correctAction}</div>
 
@@ -259,11 +278,26 @@ export class GameApp {
               <p class="muted">${this.describeExpected(step, mats)}</p>
             </div>
           </main>
-        </div>
 
-        ${
-          e.finished
-            ? `<div class="modal show" id="result-modal" role="dialog" aria-modal="true">
+          <aside class="panel shelf">
+            <h3>杯子选择区</h3>
+            <div class="mat-grid cups">${cupChoices}</div>
+            <h3>物料陈列</h3>
+            <div class="mat-grid">${matChoices}</div>
+          </aside>
+        </div>
+      </div>
+    `;
+
+    this.bindStation();
+    this.root.querySelector('.steps li.current')?.scrollIntoView({
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      inline: 'center',
+      block: 'nearest',
+    });
+    this.mountModal(
+      e.finished
+        ? `<div class="modal show" id="result-modal" role="dialog" aria-modal="true">
           <div class="modal-card celebrate">
             <div class="confetti" aria-hidden="true">${Array.from({ length: 18 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>
             <h2>制作正确</h2>
@@ -277,12 +311,8 @@ export class GameApp {
             </div>
           </div>
         </div>`
-            : ''
-        }
-      </div>
-    `;
-
-    this.bindStation();
+        : ''
+    );
   }
 
   pulsePress(el) {
@@ -475,13 +505,9 @@ export class GameApp {
 
   bindStation() {
     const e = this.engine;
-    this.root.querySelector('#btn-home')?.addEventListener('click', () => this.renderHome());
-    this.root.querySelector('#btn-back')?.addEventListener('click', () => this.renderHome());
-    this.root.querySelector('#btn-again')?.addEventListener('click', () => {
-      e.reset();
-      this.sliderValue = null;
-      this.blendProgress = 0;
-      this.renderStation();
+    this.root.querySelector('#btn-home')?.addEventListener('click', () => {
+      this.clearModal();
+      this.renderHome();
     });
     this.root.querySelector('#btn-discard')?.addEventListener('click', () => {
       const r = e.discard();
