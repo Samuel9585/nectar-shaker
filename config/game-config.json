@@ -1,0 +1,1212 @@
+{
+  "meta": {
+    "title": "饮品制作互动小游戏",
+    "version": 3,
+    "stepMachine": [
+      "贴杯",
+      "杯底底料",
+      "加料",
+      "定容",
+      "摇制/打碎",
+      "倒杯"
+    ],
+    "sliderRules": {
+      "liquidRangeMl": [
+        5,
+        300
+      ],
+      "sugarRange": [
+        0.25,
+        5
+      ],
+      "sugarStep": 0.25,
+      "defaultLiquidStepMl": 5,
+      "juiceStepMl": 10,
+      "toleranceSteps": 0,
+      "autoConfirmOnTarget": true,
+      "fineTuneButtons": true
+    },
+    "pendingConfirm": [
+      "夏黑葡萄暂按果汁果浆 10ml/格（80ml=8格，100ml=10格）",
+      "容差按必须精确到格（toleranceSteps=0）"
+    ],
+    "keyDifferences": [
+      "黄金百香双享炮：摇雪克 20 下；多肉葡萄 Plus：冰沙机 1 档打碎，动作不可混用",
+      "M冰/L冰切换后：杯子、物料用量、液位线全部同步变化",
+      "小料点选按最低单位计次；液体滑块按步进跳格，必须精确达标"
+    ]
+  },
+  "materials": [
+    {
+      "id": "M02",
+      "name": "椰果",
+      "category": "冷藏小料",
+      "interaction": "click",
+      "step": 0.5,
+      "unit": "漏勺",
+      "tool": "漏勺",
+      "inUse": true
+    },
+    {
+      "id": "M05",
+      "name": "金桔",
+      "category": "冷藏小料",
+      "interaction": "click",
+      "step": 0.5,
+      "unit": "颗",
+      "tool": "夹子",
+      "inUse": true
+    },
+    {
+      "id": "M09",
+      "name": "阳光玫瑰果肉",
+      "category": "冷藏小料",
+      "interaction": "click",
+      "step": 0.5,
+      "unit": "漏勺",
+      "tool": "漏勺",
+      "inUse": true
+    },
+    {
+      "id": "M23",
+      "name": "黑糖珍珠",
+      "category": "常温小料",
+      "interaction": "click",
+      "step": 0.5,
+      "unit": "圆勺",
+      "tool": "圆勺",
+      "inUse": true
+    },
+    {
+      "id": "M31",
+      "name": "糖",
+      "aliases": [
+        "果糖",
+        "糖浆"
+      ],
+      "category": "液体类",
+      "interaction": "slider",
+      "step": 0.25,
+      "min": 0.25,
+      "max": 5,
+      "unit": "",
+      "unitLabel": "",
+      "inUse": true
+    },
+    {
+      "id": "M32",
+      "name": "五窨茉莉",
+      "category": "液体类",
+      "interaction": "slider",
+      "step": 5,
+      "min": 5,
+      "max": 300,
+      "unit": "ml",
+      "unitLabel": "ml",
+      "inUse": true
+    },
+    {
+      "id": "M34",
+      "name": "净水",
+      "category": "液体类",
+      "interaction": "slider",
+      "step": 5,
+      "min": 5,
+      "max": 300,
+      "unit": "ml",
+      "unitLabel": "ml",
+      "inUse": true
+    },
+    {
+      "id": "M35",
+      "name": "百果汁(无籽)",
+      "category": "液体类",
+      "interaction": "slider",
+      "step": 10,
+      "min": 10,
+      "max": 300,
+      "unit": "ml",
+      "unitLabel": "ml",
+      "inUse": true
+    },
+    {
+      "id": "M44",
+      "name": "夏黑葡萄",
+      "category": "液体类",
+      "interaction": "slider",
+      "step": 10,
+      "min": 10,
+      "max": 300,
+      "unit": "ml",
+      "unitLabel": "ml",
+      "note": "暂按果汁果浆 10ml/格，待确认",
+      "provisional": true,
+      "inUse": true
+    },
+    {
+      "id": "M45",
+      "name": "冰块",
+      "category": "加冰",
+      "interaction": "click",
+      "unit": "液位线",
+      "inUse": true
+    },
+    {
+      "id": "M46",
+      "name": "PET透明杯",
+      "category": "杯具",
+      "interaction": "click",
+      "inUse": true
+    },
+    {
+      "id": "M47",
+      "name": "大塑杯",
+      "category": "杯具",
+      "interaction": "click",
+      "inUse": true
+    },
+    {
+      "id": "M48",
+      "name": "火炬杯",
+      "category": "杯具",
+      "interaction": "click",
+      "inUse": true
+    }
+  ],
+  "variants": [
+    {
+      "levelId": "G01",
+      "productName": "黄金百香双享炮",
+      "size": "M冰",
+      "cupId": "M46",
+      "cupLabel": "取PET透明杯-贴标签",
+      "baseIngredients": [
+        {
+          "materialId": "M02",
+          "interaction": "click",
+          "clicksNeeded": 2,
+          "clickIncrement": 0.5,
+          "unit": "漏勺",
+          "totalAmount": 1.0,
+          "note": "40g"
+        },
+        {
+          "materialId": "M23",
+          "interaction": "click",
+          "clicksNeeded": 2,
+          "clickIncrement": 0.5,
+          "unit": "圆勺",
+          "totalAmount": 1.0,
+          "note": "40g"
+        }
+      ],
+      "mixIngredients": [
+        {
+          "materialId": "M05",
+          "interaction": "click",
+          "clicksNeeded": 4,
+          "clickIncrement": 0.5,
+          "unit": "颗",
+          "totalAmount": 2.0,
+          "note": "半挤汁去籽"
+        },
+        {
+          "materialId": "M31",
+          "interaction": "slider",
+          "target": 2.25,
+          "step": 0.25,
+          "min": 0.25,
+          "max": 5,
+          "unit": "",
+          "unitLabel": "",
+          "gridIndex": 9,
+          "toleranceSteps": 0,
+          "note": null
+        },
+        {
+          "materialId": "M32",
+          "interaction": "slider",
+          "target": 125,
+          "step": 5,
+          "min": 5,
+          "max": 300,
+          "unit": "ml",
+          "unitLabel": "ml",
+          "gridIndex": 25,
+          "toleranceSteps": 0,
+          "note": null
+        },
+        {
+          "materialId": "M34",
+          "interaction": "slider",
+          "target": 50,
+          "step": 5,
+          "min": 5,
+          "max": 300,
+          "unit": "ml",
+          "unitLabel": "ml",
+          "gridIndex": 10,
+          "toleranceSteps": 0,
+          "note": null
+        },
+        {
+          "materialId": "M35",
+          "interaction": "slider",
+          "target": 20,
+          "step": 10,
+          "min": 10,
+          "max": 300,
+          "unit": "ml",
+          "unitLabel": "ml",
+          "gridIndex": 2,
+          "toleranceSteps": 0,
+          "note": null
+        }
+      ],
+      "mixRequiresStir": false,
+      "mixContainer": "雪克杯",
+      "fillLineCc": 400,
+      "action": {
+        "type": "shake",
+        "label": "摇雪克",
+        "count": 20,
+        "unit": "下"
+      },
+      "pourTarget": "出品杯",
+      "sweetnessOptions": [
+        "7分糖(推荐)",
+        "5分糖",
+        "3分糖",
+        "10分糖"
+      ],
+      "defaultSweetness": "7分糖",
+      "finishImage": "黄金百香-M冰成品图"
+    },
+    {
+      "levelId": "G01",
+      "productName": "黄金百香双享炮",
+      "size": "L冰",
+      "cupId": "M47",
+      "cupLabel": "取大塑杯-贴标签",
+      "baseIngredients": [
+        {
+          "materialId": "M02",
+          "interaction": "click",
+          "clicksNeeded": 2,
+          "clickIncrement": 0.5,
+          "unit": "漏勺",
+          "totalAmount": 1.0,
+          "note": "40g"
+        },
+        {
+          "materialId": "M23",
+          "interaction": "click",
+          "clicksNeeded": 3,
+          "clickIncrement": 0.5,
+          "unit": "圆勺",
+          "totalAmount": 1.5,
+          "note": "60g"
+        }
+      ],
+      "mixIngredients": [
+        {
+          "materialId": "M05",
+          "interaction": "click",
+          "clicksNeeded": 5,
+          "clickIncrement": 0.5,
+          "unit": "颗",
+          "totalAmount": 2.5,
+          "note": "半挤汁去籽"
+        },
+        {
+          "materialId": "M31",
+          "interaction": "slider",
+          "target": 2.75,
+          "step": 0.25,
+          "min": 0.25,
+          "max": 5,
+          "unit": "",
+          "unitLabel": "",
+          "gridIndex": 11,
+          "toleranceSteps": 0,
+          "note": null
+        },
+        {
+          "materialId": "M32",
+          "interaction": "slider",
+          "target": 175,
+          "step": 5,
+          "min": 5,
+          "max": 300,
+          "unit": "ml",
+          "unitLabel": "ml",
+          "gridIndex": 35,
+          "toleranceSteps": 0,
+          "note": null
+        },
+        {
+          "materialId": "M34",
+          "interaction": "slider",
+          "target": 100,
+          "step": 5,
+          "min": 5,
+          "max": 300,
+          "unit": "ml",
+          "unitLabel": "ml",
+          "gridIndex": 20,
+          "toleranceSteps": 0,
+          "note": null
+        },
+        {
+          "materialId": "M35",
+          "interaction": "slider",
+          "target": 30,
+          "step": 10,
+          "min": 10,
+          "max": 300,
+          "unit": "ml",
+          "unitLabel": "ml",
+          "gridIndex": 3,
+          "toleranceSteps": 0,
+          "note": null
+        }
+      ],
+      "mixRequiresStir": false,
+      "mixContainer": "雪克杯",
+      "fillLineCc": 550,
+      "action": {
+        "type": "shake",
+        "label": "摇雪克",
+        "count": 20,
+        "unit": "下"
+      },
+      "pourTarget": "出品杯",
+      "sweetnessOptions": [
+        "7分糖(推荐)",
+        "5分糖",
+        "3分糖",
+        "10分糖"
+      ],
+      "defaultSweetness": "7分糖",
+      "finishImage": "黄金百香-L冰成品图"
+    },
+    {
+      "levelId": "G02",
+      "productName": "多肉葡萄Plus",
+      "size": "M冰",
+      "cupId": "M46",
+      "cupLabel": "取PET透明杯-贴标签",
+      "baseIngredients": [
+        {
+          "materialId": "M09",
+          "interaction": "click",
+          "clicksNeeded": 2,
+          "clickIncrement": 0.5,
+          "unit": "漏勺",
+          "totalAmount": 1.0,
+          "note": "40g"
+        }
+      ],
+      "mixIngredients": [
+        {
+          "materialId": "M31",
+          "interaction": "slider",
+          "target": 1.75,
+          "step": 0.25,
+          "min": 0.25,
+          "max": 5,
+          "unit": "",
+          "unitLabel": "",
+          "gridIndex": 7,
+          "toleranceSteps": 0,
+          "note": null
+        },
+        {
+          "materialId": "M32",
+          "interaction": "slider",
+          "target": 100,
+          "step": 5,
+          "min": 5,
+          "max": 300,
+          "unit": "ml",
+          "unitLabel": "ml",
+          "gridIndex": 20,
+          "toleranceSteps": 0,
+          "note": null
+        },
+        {
+          "materialId": "M44",
+          "interaction": "slider",
+          "target": 80,
+          "step": 10,
+          "min": 10,
+          "max": 300,
+          "unit": "ml",
+          "unitLabel": "ml",
+          "gridIndex": 8,
+          "toleranceSteps": 0,
+          "note": "暂按10ml/格"
+        }
+      ],
+      "mixRequiresStir": true,
+      "mixContainer": "冰沙杯",
+      "fillLineCc": 400,
+      "action": {
+        "type": "blend",
+        "label": "冰沙机1档打碎",
+        "gear": 1
+      },
+      "pourTarget": "出品杯",
+      "sweetnessOptions": [
+        "7分糖(推荐)",
+        "5分糖",
+        "3分糖",
+        "10分糖"
+      ],
+      "defaultSweetness": "7分糖",
+      "finishImage": "多肉葡萄Plus-M冰成品图"
+    },
+    {
+      "levelId": "G02",
+      "productName": "多肉葡萄Plus",
+      "size": "L冰",
+      "cupId": "M48",
+      "cupLabel": "取火炬杯-贴标签",
+      "baseIngredients": [
+        {
+          "materialId": "M09",
+          "interaction": "click",
+          "clicksNeeded": 2,
+          "clickIncrement": 0.5,
+          "unit": "漏勺",
+          "totalAmount": 1.0,
+          "note": "40g"
+        }
+      ],
+      "mixIngredients": [
+        {
+          "materialId": "M31",
+          "interaction": "slider",
+          "target": 2.25,
+          "step": 0.25,
+          "min": 0.25,
+          "max": 5,
+          "unit": "",
+          "unitLabel": "",
+          "gridIndex": 9,
+          "toleranceSteps": 0,
+          "note": null
+        },
+        {
+          "materialId": "M32",
+          "interaction": "slider",
+          "target": 125,
+          "step": 5,
+          "min": 5,
+          "max": 300,
+          "unit": "ml",
+          "unitLabel": "ml",
+          "gridIndex": 25,
+          "toleranceSteps": 0,
+          "note": null
+        },
+        {
+          "materialId": "M44",
+          "interaction": "slider",
+          "target": 100,
+          "step": 10,
+          "min": 10,
+          "max": 300,
+          "unit": "ml",
+          "unitLabel": "ml",
+          "gridIndex": 10,
+          "toleranceSteps": 0,
+          "note": "暂按10ml/格"
+        }
+      ],
+      "mixRequiresStir": true,
+      "mixContainer": "冰沙杯",
+      "fillLineCc": 550,
+      "action": {
+        "type": "blend",
+        "label": "冰沙机1档打碎",
+        "gear": 1
+      },
+      "pourTarget": "出品杯",
+      "sweetnessOptions": [
+        "7分糖(推荐)",
+        "5分糖",
+        "3分糖",
+        "10分糖"
+      ],
+      "defaultSweetness": "7分糖",
+      "finishImage": "多肉葡萄Plus-L冰成品图"
+    }
+  ],
+  "stepMachines": [
+    {
+      "levelId": "G01",
+      "size": "M冰",
+      "steps": [
+        {
+          "stepIndex": 0,
+          "stepName": "贴杯",
+          "container": "杯子选择区",
+          "correctAction": "取PET透明杯并贴标签",
+          "expected": {
+            "type": "selectCup",
+            "cupId": "M46"
+          },
+          "errorHint": "拿错杯子→报警：“杯子选错，请取PET透明杯”"
+        },
+        {
+          "stepIndex": 1,
+          "stepName": "杯底底料",
+          "container": "出品杯",
+          "correctAction": "依次点击加入杯底底料",
+          "expected": {
+            "type": "addSequence",
+            "target": "出品杯",
+            "items": [
+              {
+                "materialId": "M02",
+                "interaction": "click",
+                "clicksNeeded": 2,
+                "clickIncrement": 0.5,
+                "unit": "漏勺",
+                "totalAmount": 1.0,
+                "note": "40g"
+              },
+              {
+                "materialId": "M23",
+                "interaction": "click",
+                "clicksNeeded": 2,
+                "clickIncrement": 0.5,
+                "unit": "圆勺",
+                "totalAmount": 1.0,
+                "note": "40g"
+              }
+            ],
+            "ordered": true
+          },
+          "completion": "各项点满次数",
+          "errorHint": "物料错/顺序错→报警不进杯；超量→提示“已超量”"
+        },
+        {
+          "stepIndex": 2,
+          "stepName": "雪克杯加料",
+          "container": "雪克杯",
+          "correctAction": "按顺序点击/拖动滑块加料",
+          "expected": {
+            "type": "addSequence",
+            "target": "雪克杯",
+            "items": [
+              {
+                "materialId": "M05",
+                "interaction": "click",
+                "clicksNeeded": 4,
+                "clickIncrement": 0.5,
+                "unit": "颗",
+                "totalAmount": 2.0,
+                "note": "半挤汁去籽"
+              },
+              {
+                "materialId": "M31",
+                "interaction": "slider",
+                "target": 2.25,
+                "step": 0.25,
+                "min": 0.25,
+                "max": 5,
+                "unit": "",
+                "unitLabel": "",
+                "gridIndex": 9,
+                "toleranceSteps": 0,
+                "note": null
+              },
+              {
+                "materialId": "M32",
+                "interaction": "slider",
+                "target": 125,
+                "step": 5,
+                "min": 5,
+                "max": 300,
+                "unit": "ml",
+                "unitLabel": "ml",
+                "gridIndex": 25,
+                "toleranceSteps": 0,
+                "note": null
+              },
+              {
+                "materialId": "M34",
+                "interaction": "slider",
+                "target": 50,
+                "step": 5,
+                "min": 5,
+                "max": 300,
+                "unit": "ml",
+                "unitLabel": "ml",
+                "gridIndex": 10,
+                "toleranceSteps": 0,
+                "note": null
+              },
+              {
+                "materialId": "M35",
+                "interaction": "slider",
+                "target": 20,
+                "step": 10,
+                "min": 10,
+                "max": 300,
+                "unit": "ml",
+                "unitLabel": "ml",
+                "gridIndex": 2,
+                "toleranceSteps": 0,
+                "note": null
+              }
+            ],
+            "ordered": true,
+            "requireStir": false
+          },
+          "completion": "全部加完且数值达标",
+          "errorHint": "物料/顺序/容器错→报警；数值不等于目标→“用量不准，请调整到X”"
+        },
+        {
+          "stepIndex": 3,
+          "stepName": "加冰定容",
+          "container": "雪克杯",
+          "correctAction": "加冰块至400cc液位线",
+          "expected": {
+            "type": "fillIce",
+            "target": "雪克杯",
+            "fillLineCc": 400,
+            "materialId": "M45"
+          },
+          "errorHint": "未到液位线→不能进入下一步：“请加冰至400cc”"
+        },
+        {
+          "stepIndex": 4,
+          "stepName": "摇雪克",
+          "container": "雪克杯",
+          "correctAction": "摇雪克，累计20下",
+          "expected": {
+            "type": "shake",
+            "label": "摇雪克",
+            "count": 20,
+            "unit": "下"
+          },
+          "errorHint": "未满20下不能倒杯；未满时按钮置灰"
+        },
+        {
+          "stepIndex": 5,
+          "stepName": "倒入出品杯",
+          "container": "出品杯",
+          "correctAction": "点击“倒入杯中”，整体复核",
+          "expected": {
+            "type": "pour",
+            "from": "雪克杯",
+            "to": "出品杯"
+          },
+          "errorHint": "全部正确→显示“制作正确”+成品图；有误→报警并指出错误步，可重做"
+        }
+      ]
+    },
+    {
+      "levelId": "G01",
+      "size": "L冰",
+      "steps": [
+        {
+          "stepIndex": 0,
+          "stepName": "贴杯",
+          "container": "杯子选择区",
+          "correctAction": "取大塑杯并贴标签",
+          "expected": {
+            "type": "selectCup",
+            "cupId": "M47"
+          },
+          "errorHint": "拿错杯子→报警：“杯子选错，请取大塑杯”"
+        },
+        {
+          "stepIndex": 1,
+          "stepName": "杯底底料",
+          "container": "出品杯",
+          "correctAction": "依次点击加入杯底底料",
+          "expected": {
+            "type": "addSequence",
+            "target": "出品杯",
+            "items": [
+              {
+                "materialId": "M02",
+                "interaction": "click",
+                "clicksNeeded": 2,
+                "clickIncrement": 0.5,
+                "unit": "漏勺",
+                "totalAmount": 1.0,
+                "note": "40g"
+              },
+              {
+                "materialId": "M23",
+                "interaction": "click",
+                "clicksNeeded": 3,
+                "clickIncrement": 0.5,
+                "unit": "圆勺",
+                "totalAmount": 1.5,
+                "note": "60g"
+              }
+            ],
+            "ordered": true
+          },
+          "completion": "各项点满次数",
+          "errorHint": "物料错/顺序错→报警不进杯；超量→提示“已超量”"
+        },
+        {
+          "stepIndex": 2,
+          "stepName": "雪克杯加料",
+          "container": "雪克杯",
+          "correctAction": "按顺序点击/拖动滑块加料",
+          "expected": {
+            "type": "addSequence",
+            "target": "雪克杯",
+            "items": [
+              {
+                "materialId": "M05",
+                "interaction": "click",
+                "clicksNeeded": 5,
+                "clickIncrement": 0.5,
+                "unit": "颗",
+                "totalAmount": 2.5,
+                "note": "半挤汁去籽"
+              },
+              {
+                "materialId": "M31",
+                "interaction": "slider",
+                "target": 2.75,
+                "step": 0.25,
+                "min": 0.25,
+                "max": 5,
+                "unit": "",
+                "unitLabel": "",
+                "gridIndex": 11,
+                "toleranceSteps": 0,
+                "note": null
+              },
+              {
+                "materialId": "M32",
+                "interaction": "slider",
+                "target": 175,
+                "step": 5,
+                "min": 5,
+                "max": 300,
+                "unit": "ml",
+                "unitLabel": "ml",
+                "gridIndex": 35,
+                "toleranceSteps": 0,
+                "note": null
+              },
+              {
+                "materialId": "M34",
+                "interaction": "slider",
+                "target": 100,
+                "step": 5,
+                "min": 5,
+                "max": 300,
+                "unit": "ml",
+                "unitLabel": "ml",
+                "gridIndex": 20,
+                "toleranceSteps": 0,
+                "note": null
+              },
+              {
+                "materialId": "M35",
+                "interaction": "slider",
+                "target": 30,
+                "step": 10,
+                "min": 10,
+                "max": 300,
+                "unit": "ml",
+                "unitLabel": "ml",
+                "gridIndex": 3,
+                "toleranceSteps": 0,
+                "note": null
+              }
+            ],
+            "ordered": true,
+            "requireStir": false
+          },
+          "completion": "全部加完且数值达标",
+          "errorHint": "物料/顺序/容器错→报警；数值不等于目标→“用量不准，请调整到X”"
+        },
+        {
+          "stepIndex": 3,
+          "stepName": "加冰定容",
+          "container": "雪克杯",
+          "correctAction": "加冰块至550cc液位线",
+          "expected": {
+            "type": "fillIce",
+            "target": "雪克杯",
+            "fillLineCc": 550,
+            "materialId": "M45"
+          },
+          "errorHint": "未到液位线→不能进入下一步：“请加冰至550cc”"
+        },
+        {
+          "stepIndex": 4,
+          "stepName": "摇雪克",
+          "container": "雪克杯",
+          "correctAction": "摇雪克，累计20下",
+          "expected": {
+            "type": "shake",
+            "label": "摇雪克",
+            "count": 20,
+            "unit": "下"
+          },
+          "errorHint": "未满20下不能倒杯；未满时按钮置灰"
+        },
+        {
+          "stepIndex": 5,
+          "stepName": "倒入出品杯",
+          "container": "出品杯",
+          "correctAction": "点击“倒入杯中”，整体复核",
+          "expected": {
+            "type": "pour",
+            "from": "雪克杯",
+            "to": "出品杯"
+          },
+          "errorHint": "全部正确→显示“制作正确”+成品图；有误→报警并指出错误步，可重做"
+        }
+      ]
+    },
+    {
+      "levelId": "G02",
+      "size": "M冰",
+      "steps": [
+        {
+          "stepIndex": 0,
+          "stepName": "贴杯",
+          "container": "杯子选择区",
+          "correctAction": "取PET透明杯并贴标签",
+          "expected": {
+            "type": "selectCup",
+            "cupId": "M46"
+          },
+          "errorHint": "拿错杯子→报警：“杯子选错，请取PET透明杯”"
+        },
+        {
+          "stepIndex": 1,
+          "stepName": "杯底底料",
+          "container": "出品杯",
+          "correctAction": "依次点击加入杯底底料",
+          "expected": {
+            "type": "addSequence",
+            "target": "出品杯",
+            "items": [
+              {
+                "materialId": "M09",
+                "interaction": "click",
+                "clicksNeeded": 2,
+                "clickIncrement": 0.5,
+                "unit": "漏勺",
+                "totalAmount": 1.0,
+                "note": "40g"
+              }
+            ],
+            "ordered": true
+          },
+          "completion": "各项点满次数",
+          "errorHint": "物料错/顺序错→报警不进杯；超量→提示“已超量”"
+        },
+        {
+          "stepIndex": 2,
+          "stepName": "冰沙杯加料",
+          "container": "冰沙杯",
+          "correctAction": "按顺序点击/拖动滑块加料并搅拌均匀",
+          "expected": {
+            "type": "addSequence",
+            "target": "冰沙杯",
+            "items": [
+              {
+                "materialId": "M31",
+                "interaction": "slider",
+                "target": 1.75,
+                "step": 0.25,
+                "min": 0.25,
+                "max": 5,
+                "unit": "",
+                "unitLabel": "",
+                "gridIndex": 7,
+                "toleranceSteps": 0,
+                "note": null
+              },
+              {
+                "materialId": "M32",
+                "interaction": "slider",
+                "target": 100,
+                "step": 5,
+                "min": 5,
+                "max": 300,
+                "unit": "ml",
+                "unitLabel": "ml",
+                "gridIndex": 20,
+                "toleranceSteps": 0,
+                "note": null
+              },
+              {
+                "materialId": "M44",
+                "interaction": "slider",
+                "target": 80,
+                "step": 10,
+                "min": 10,
+                "max": 300,
+                "unit": "ml",
+                "unitLabel": "ml",
+                "gridIndex": 8,
+                "toleranceSteps": 0,
+                "note": "暂按10ml/格"
+              }
+            ],
+            "ordered": true,
+            "requireStir": true
+          },
+          "completion": "全部加完且数值达标且完成搅拌",
+          "errorHint": "物料/顺序/容器错→报警；数值不等于目标→“用量不准，请调整到X”"
+        },
+        {
+          "stepIndex": 3,
+          "stepName": "加冰定容",
+          "container": "冰沙杯",
+          "correctAction": "加冰块至400cc液位线",
+          "expected": {
+            "type": "fillIce",
+            "target": "冰沙杯",
+            "fillLineCc": 400,
+            "materialId": "M45"
+          },
+          "errorHint": "未到液位线→不能进入下一步：“请加冰至400cc”"
+        },
+        {
+          "stepIndex": 4,
+          "stepName": "冰沙打碎",
+          "container": "冰沙杯",
+          "correctAction": "冰沙机1档打碎",
+          "expected": {
+            "type": "blend",
+            "label": "冰沙机1档打碎",
+            "gear": 1
+          },
+          "errorHint": "未完成打碎不能倒杯；此步不使用手摇20下"
+        },
+        {
+          "stepIndex": 5,
+          "stepName": "倒入出品杯",
+          "container": "出品杯",
+          "correctAction": "点击“倒入杯中”，整体复核",
+          "expected": {
+            "type": "pour",
+            "from": "冰沙杯",
+            "to": "出品杯"
+          },
+          "errorHint": "全部正确→显示“制作正确”+成品图；有误→报警并指出错误步，可重做"
+        }
+      ]
+    },
+    {
+      "levelId": "G02",
+      "size": "L冰",
+      "steps": [
+        {
+          "stepIndex": 0,
+          "stepName": "贴杯",
+          "container": "杯子选择区",
+          "correctAction": "取火炬杯并贴标签",
+          "expected": {
+            "type": "selectCup",
+            "cupId": "M48"
+          },
+          "errorHint": "拿错杯子→报警：“杯子选错，请取火炬杯”"
+        },
+        {
+          "stepIndex": 1,
+          "stepName": "杯底底料",
+          "container": "出品杯",
+          "correctAction": "依次点击加入杯底底料",
+          "expected": {
+            "type": "addSequence",
+            "target": "出品杯",
+            "items": [
+              {
+                "materialId": "M09",
+                "interaction": "click",
+                "clicksNeeded": 2,
+                "clickIncrement": 0.5,
+                "unit": "漏勺",
+                "totalAmount": 1.0,
+                "note": "40g"
+              }
+            ],
+            "ordered": true
+          },
+          "completion": "各项点满次数",
+          "errorHint": "物料错/顺序错→报警不进杯；超量→提示“已超量”"
+        },
+        {
+          "stepIndex": 2,
+          "stepName": "冰沙杯加料",
+          "container": "冰沙杯",
+          "correctAction": "按顺序点击/拖动滑块加料并搅拌均匀",
+          "expected": {
+            "type": "addSequence",
+            "target": "冰沙杯",
+            "items": [
+              {
+                "materialId": "M31",
+                "interaction": "slider",
+                "target": 2.25,
+                "step": 0.25,
+                "min": 0.25,
+                "max": 5,
+                "unit": "",
+                "unitLabel": "",
+                "gridIndex": 9,
+                "toleranceSteps": 0,
+                "note": null
+              },
+              {
+                "materialId": "M32",
+                "interaction": "slider",
+                "target": 125,
+                "step": 5,
+                "min": 5,
+                "max": 300,
+                "unit": "ml",
+                "unitLabel": "ml",
+                "gridIndex": 25,
+                "toleranceSteps": 0,
+                "note": null
+              },
+              {
+                "materialId": "M44",
+                "interaction": "slider",
+                "target": 100,
+                "step": 10,
+                "min": 10,
+                "max": 300,
+                "unit": "ml",
+                "unitLabel": "ml",
+                "gridIndex": 10,
+                "toleranceSteps": 0,
+                "note": "暂按10ml/格"
+              }
+            ],
+            "ordered": true,
+            "requireStir": true
+          },
+          "completion": "全部加完且数值达标且完成搅拌",
+          "errorHint": "物料/顺序/容器错→报警；数值不等于目标→“用量不准，请调整到X”"
+        },
+        {
+          "stepIndex": 3,
+          "stepName": "加冰定容",
+          "container": "冰沙杯",
+          "correctAction": "加冰块至550cc液位线",
+          "expected": {
+            "type": "fillIce",
+            "target": "冰沙杯",
+            "fillLineCc": 550,
+            "materialId": "M45"
+          },
+          "errorHint": "未到液位线→不能进入下一步：“请加冰至550cc”"
+        },
+        {
+          "stepIndex": 4,
+          "stepName": "冰沙打碎",
+          "container": "冰沙杯",
+          "correctAction": "冰沙机1档打碎",
+          "expected": {
+            "type": "blend",
+            "label": "冰沙机1档打碎",
+            "gear": 1
+          },
+          "errorHint": "未完成打碎不能倒杯；此步不使用手摇20下"
+        },
+        {
+          "stepIndex": 5,
+          "stepName": "倒入出品杯",
+          "container": "出品杯",
+          "correctAction": "点击“倒入杯中”，整体复核",
+          "expected": {
+            "type": "pour",
+            "from": "冰沙杯",
+            "to": "出品杯"
+          },
+          "errorHint": "全部正确→显示“制作正确”+成品图；有误→报警并指出错误步，可重做"
+        }
+      ]
+    }
+  ],
+  "feedback": [
+    {
+      "scene": "点对物料（+1份未达标）",
+      "result": "份数+1，停留本步",
+      "sfx": "清脆点击音",
+      "visual": "物料落杯、计数+1"
+    },
+    {
+      "scene": "点对物料（达标）",
+      "result": "该物料打勾",
+      "sfx": "确认音",
+      "visual": "物料高亮打勾，切换下一项"
+    },
+    {
+      "scene": "点错物料",
+      "result": "不进杯、不推进",
+      "sfx": "报警“嘀”声",
+      "visual": "红框抖动 + 添加错误提示"
+    },
+    {
+      "scene": "超过所需份数",
+      "result": "该次点击作废",
+      "sfx": "短促报警",
+      "visual": "提示已超量"
+    },
+    {
+      "scene": "滑块拖到目标值",
+      "result": "该液体打勾",
+      "sfx": "轻柔确认音",
+      "visual": "数值变绿 + 打勾，进入下一项"
+    },
+    {
+      "scene": "滑块未到目标值就确认",
+      "result": "不进杯",
+      "sfx": "轻微提示音",
+      "visual": "用量不准，请调整到X"
+    },
+    {
+      "scene": "摇雪克（黄金百香）",
+      "result": "计数累计",
+      "sfx": "冰块碰撞声",
+      "visual": "杯体晃动，计数1→20"
+    },
+    {
+      "scene": "冰沙打碎（多肉葡萄）",
+      "result": "进度条走满",
+      "sfx": "冰沙机运转声",
+      "visual": "杯体震动 + 进度条"
+    },
+    {
+      "scene": "加冰到液位线",
+      "result": "解锁下一步",
+      "sfx": "提示音",
+      "visual": "液位线高亮"
+    },
+    {
+      "scene": "出品成功",
+      "result": "关卡通过",
+      "sfx": "成功庆祝音",
+      "visual": "成品图 + 制作正确弹窗"
+    },
+    {
+      "scene": "丢弃本杯重做",
+      "result": "清空全部",
+      "sfx": "重置音",
+      "visual": "回到第0步贴杯"
+    }
+  ]
+}
