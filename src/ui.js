@@ -25,6 +25,25 @@ const MAT_COLORS = {
   M45: '#dff6ff',
 };
 
+const PRODUCT_IMAGES = {
+  G01: '/assets/products/g01.jpg',
+  G02: '/assets/products/g02.jpg',
+};
+
+function materialImage(id) {
+  return `/assets/materials/${id}.jpg`;
+}
+
+function productImage(levelId) {
+  return PRODUCT_IMAGES[levelId] || PRODUCT_IMAGES.G01;
+}
+
+function vesselImage(kind) {
+  if (kind === '雪克杯') return '/assets/vessels/shaker.jpg';
+  if (kind === '冰沙杯') return '/assets/vessels/blender.jpg';
+  return '/assets/vessels/serve.jpg';
+}
+
 function describeItem(item, mats) {
   const name = mats[item.materialId]?.name || item.materialId;
   if (item.interaction === 'click') {
@@ -56,7 +75,7 @@ export class GameApp {
         <header class="hero">
           <p class="eyebrow">茶饮实训 · 互动关卡</p>
           <h1>饮品制作小游戏</h1>
-          <p class="lede">小料点击加份，液体拖动滑块；做错只报警不推进，做对进入下一步。</p>
+          <p class="lede">跟着配方一步步做：小料点一下加一份，液体拖滑块调用量。加错了会提醒你，做对了才往下走。</p>
         </header>
         <section class="level-grid">
           ${products
@@ -64,21 +83,26 @@ export class GameApp {
               const sizes = this.config.variants.filter((v) => v.levelId === id);
               return `
               <article class="level-card">
-                <h2>${name}</h2>
-                <p class="level-id">${id}</p>
-                <p class="level-tip">${
-                  id === 'G01' ? '关键动作：摇雪克 20 下' : '关键动作：冰沙机 1 档打碎'
-                }</p>
-                <div class="size-row">
-                  ${sizes
-                    .map(
-                      (s) => `
-                    <button type="button" class="btn size-btn" data-level="${id}" data-size="${s.size}">
-                      ${s.size}
-                      <span>${s.fillLineCc}cc · ${s.action.label}</span>
-                    </button>`
-                    )
-                    .join('')}
+                <div class="level-media">
+                  <img src="${productImage(id)}" alt="${name}" loading="lazy" />
+                </div>
+                <div class="level-body">
+                  <h2>${name}</h2>
+                  <p class="level-id">${id}</p>
+                  <p class="level-tip">${
+                    id === 'G01' ? '关键动作：摇雪克 20 下' : '关键动作：冰沙机 1 档打碎'
+                  }</p>
+                  <div class="size-row">
+                    ${sizes
+                      .map(
+                        (s) => `
+                      <button type="button" class="btn size-btn" data-level="${id}" data-size="${s.size}">
+                        ${s.size}
+                        <span>${s.fillLineCc}cc · ${s.action.label}</span>
+                      </button>`
+                      )
+                      .join('')}
+                  </div>
                 </div>
               </article>`;
             })
@@ -115,7 +139,8 @@ export class GameApp {
       .map((c) => {
         const selected = e.cupId === c.id ? 'selected' : '';
         return `<button type="button" class="mat cup ${selected}" data-cup="${c.id}" style="--mat:${CUP_COLORS[c.id] || '#ccc'}">
-          <i></i><b>${c.name}</b>
+          <span class="mat-thumb"><img src="${materialImage(c.id)}" alt="" loading="lazy" /></span>
+          <b>${c.name}</b>
         </button>`;
       })
       .join('');
@@ -129,7 +154,8 @@ export class GameApp {
           (m.id === 'M45' && e.iceFilled);
         const active = current?.materialId === m.id;
         return `<button type="button" class="mat ${done ? 'used' : ''} ${active ? 'active' : ''}" data-mat="${m.id}" style="--mat:${MAT_COLORS[m.id] || '#ddd'}">
-          <i></i><b>${m.name}${done ? ' ✔' : ''}</b><small>${m.interaction === 'slider' ? '滑块' : m.category}</small>
+          <span class="mat-thumb"><img src="${materialImage(m.id)}" alt="" loading="lazy" /></span>
+          <b>${m.name}${done ? ' ✔' : ''}</b><small>${m.interaction === 'slider' ? '滑块' : m.category}</small>
         </button>`;
       })
       .join('');
@@ -176,15 +202,21 @@ export class GameApp {
               <div class="vessel serve ${e.cupId ? 'has-cup' : ''}">
                 <div class="vessel-label">出品杯</div>
                 <div class="cup-visual" style="--cup:${CUP_COLORS[e.cupId] || '#bcd'}">
-                  <div class="fill">${baseLayers}${e.poured ? mixLayers : ''}</div>
+                  <img class="vessel-photo" src="${vesselImage('serve')}" alt="出品杯" />
+                  <div class="fill-stage">
+                    <div class="fill">${baseLayers}${e.poured ? mixLayers : ''}</div>
+                  </div>
                 </div>
               </div>
 
               <div class="vessel mix ${e.shakeAnimating ? 'shaking' : ''} ${this.blending ? 'blending' : ''}">
                 <div class="vessel-label">${v.mixContainer}</div>
                 <div class="shaker-visual">
-                  <div class="fill">${!e.poured ? mixLayers : ''}${e.iceFilled && !e.poured ? `<div class="ice">❄ 液位 ${v.fillLineCc}cc</div>` : ''}</div>
-                  <div class="fill-line" data-cc="${v.fillLineCc}"></div>
+                  <img class="vessel-photo" src="${vesselImage(v.mixContainer)}" alt="${v.mixContainer}" />
+                  <div class="fill-stage">
+                    <div class="fill">${!e.poured ? mixLayers : ''}${e.iceFilled && !e.poured ? `<div class="ice">❄ 液位 ${v.fillLineCc}cc</div>` : ''}</div>
+                    <div class="fill-line" data-cc="${v.fillLineCc}"></div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -303,7 +335,7 @@ export class GameApp {
         <div class="slider-readout ${onTarget ? 'on-target' : ''}">
           <span class="cur-val" id="slider-cur">${formatAmount(val, item)}</span>
           <span class="need-val">需 ${need}</span>
-          ${onTarget ? '<span class="ok-tag">✔ 已对准</span>' : ''}
+          ${onTarget ? '<span class="ok-tag">✔ 已对准，请点确认加入</span>' : ''}
         </div>
         <div class="slider-row">
           <button type="button" class="btn tiny" id="btn-slider-dec" aria-label="减一格">−</button>
@@ -419,7 +451,7 @@ export class GameApp {
     const slider = this.root.querySelector('#amount-slider');
     const item = e.currentItem;
     if (slider && item?.interaction === 'slider') {
-      const sync = (raw, { commitAuto = true } = {}) => {
+      const sync = (raw) => {
         const val = snapSliderValue(item, raw);
         this.sliderValue = val;
         const cur = this.root.querySelector('#slider-cur');
@@ -431,25 +463,21 @@ export class GameApp {
           if (!tag && readout) {
             const span = document.createElement('span');
             span.className = 'ok-tag';
-            span.textContent = '✔ 已对准';
+            span.textContent = '✔ 已对准，请点确认加入';
             readout.appendChild(span);
-          }
-          if (commitAuto) {
-            // 拖到目标自动确认加入
-            this.applyResult(e.confirmSlider(item.materialId, val, { auto: true }));
           }
         } else if (tag) {
           tag.remove();
         }
       };
 
-      slider.addEventListener('input', () => sync(slider.value, { commitAuto: true }));
+      slider.addEventListener('input', () => sync(slider.value));
       this.root.querySelector('#btn-slider-dec')?.addEventListener('click', () => {
-        sync(Number(this.sliderValue) - item.step, { commitAuto: true });
+        sync(Number(this.sliderValue) - item.step);
         slider.value = this.sliderValue;
       });
       this.root.querySelector('#btn-slider-inc')?.addEventListener('click', () => {
-        sync(Number(this.sliderValue) + item.step, { commitAuto: true });
+        sync(Number(this.sliderValue) + item.step);
         slider.value = this.sliderValue;
       });
       this.root.querySelector('#btn-slider-confirm')?.addEventListener('click', () => {

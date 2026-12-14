@@ -344,7 +344,7 @@ config = {
             "defaultLiquidStepMl": 5,
             "juiceStepMl": 10,
             "toleranceSteps": 0,
-            "autoConfirmOnTarget": True,
+            "autoConfirmOnTarget": False,
             "fineTuneButtons": True,
         },
         "pendingConfirm": [

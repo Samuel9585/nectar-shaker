@@ -23,7 +23,7 @@
       "defaultLiquidStepMl": 5,
       "juiceStepMl": 10,
       "toleranceSteps": 0,
-      "autoConfirmOnTarget": true,
+      "autoConfirmOnTarget": false,
       "fineTuneButtons": true
     },
     "pendingConfirm": [
