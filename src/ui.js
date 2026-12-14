@@ -25,13 +25,19 @@ const MAT_COLORS = {
   M45: '#dff6ff',
 };
 
+const BASE = import.meta.env.BASE_URL || '/';
+
+function assetUrl(path) {
+  return `${BASE}${String(path).replace(/^\//, '')}`;
+}
+
 const PRODUCT_IMAGES = {
-  G01: '/assets/products/g01.jpg',
-  G02: '/assets/products/g02.jpg',
+  G01: assetUrl('assets/products/g01.jpg'),
+  G02: assetUrl('assets/products/g02.jpg'),
 };
 
 function materialImage(id) {
-  return `/assets/materials/${id}.jpg`;
+  return assetUrl(`assets/materials/${id}.jpg`);
 }
 
 function productImage(levelId) {
@@ -39,9 +45,9 @@ function productImage(levelId) {
 }
 
 function vesselImage(kind) {
-  if (kind === '雪克杯') return '/assets/vessels/shaker.jpg';
-  if (kind === '冰沙杯') return '/assets/vessels/blender.jpg';
-  return '/assets/vessels/serve.jpg';
+  if (kind === '雪克杯') return assetUrl('assets/vessels/shaker.jpg');
+  if (kind === '冰沙杯') return assetUrl('assets/vessels/blender.jpg');
+  return assetUrl('assets/vessels/serve.jpg');
 }
 
 function describeItem(item, mats) {

@@ -1,6 +1,8 @@
 import { defineConfig } from 'vite';
 
-export default defineConfig({
+// GitHub Pages 项目站地址：https://<user>.github.io/nectar-shaker/
+export default defineConfig(({ command }) => ({
+  base: command === 'build' ? '/nectar-shaker/' : '/',
   server: {
     host: true,
     port: 5173,
@@ -9,4 +11,4 @@ export default defineConfig({
   build: {
     outDir: 'dist',
   },
-});
+}));

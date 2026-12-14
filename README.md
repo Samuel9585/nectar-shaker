@@ -2,6 +2,8 @@
 
 按配方逐步制作饮品：做错只报警不推进，做对进入下一步。
 
+**在线试玩：** [https://samuel9585.github.io/nectar-shaker/](https://samuel9585.github.io/nectar-shaker/)
+
 ## 快速开始
 
 ```bash
@@ -17,6 +19,8 @@ npm run dev
 npm run build
 npm run preview
 ```
+
+推送到 `main` 后，GitHub Actions 会自动构建并部署到 GitHub Pages。
 
 ## 玩法
 
