@@ -31,13 +31,18 @@ function assetUrl(path) {
   return `${BASE}${String(path).replace(/^\//, '')}`;
 }
 
+function assetPair(pathNoExt) {
+  const base = assetUrl(pathNoExt);
+  return { webp: `${base}.webp`, jpg: `${base}.jpg` };
+}
+
 const PRODUCT_IMAGES = {
-  G01: assetUrl('assets/products/g01.jpg'),
-  G02: assetUrl('assets/products/g02.jpg'),
+  G01: assetPair('assets/products/g01'),
+  G02: assetPair('assets/products/g02'),
 };
 
 function materialImage(id) {
-  return assetUrl(`assets/materials/${id}.jpg`);
+  return assetPair(`assets/materials/${id}`);
 }
 
 function productImage(levelId) {
@@ -45,9 +50,26 @@ function productImage(levelId) {
 }
 
 function vesselImage(kind) {
-  if (kind === '雪克杯') return assetUrl('assets/vessels/shaker.jpg');
-  if (kind === '冰沙杯') return assetUrl('assets/vessels/blender.jpg');
-  return assetUrl('assets/vessels/serve.jpg');
+  if (kind === '雪克杯') return assetPair('assets/vessels/shaker');
+  if (kind === '冰沙杯') return assetPair('assets/vessels/blender');
+  return assetPair('assets/vessels/serve');
+}
+
+function pictureTag(pair, { alt = '', className = '', loading = 'lazy', fetchpriority } = {}) {
+  const attrs = [
+    className ? `class="${className}"` : '',
+    `src="${pair.jpg}"`,
+    `alt="${alt}"`,
+    loading ? `loading="${loading}"` : '',
+    'decoding="async"',
+    fetchpriority ? `fetchpriority="${fetchpriority}"` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return `<picture>
+      <source srcset="${pair.webp}" type="image/webp" />
+      <img ${attrs} />
+    </picture>`;
 }
 
 function describeItem(item, mats) {
@@ -114,8 +136,23 @@ export class GameApp {
     });
   }
 
+  ensureProductPreloads() {
+    Object.values(PRODUCT_IMAGES).forEach((pair) => {
+      const id = `preload-${pair.webp}`;
+      if (document.getElementById(id)) return;
+      const link = document.createElement('link');
+      link.id = id;
+      link.rel = 'preload';
+      link.as = 'image';
+      link.href = pair.webp;
+      link.type = 'image/webp';
+      document.head.appendChild(link);
+    });
+  }
+
   renderHome() {
     this.clearModal();
+    this.ensureProductPreloads();
     const products = [...new Map(this.config.variants.map((v) => [v.levelId, v.productName])).entries()];
     this.root.innerHTML = `
       <div class="shell home">
@@ -132,7 +169,11 @@ export class GameApp {
               return `
               <article class="level-card">
                 <div class="level-media">
-                  <img src="${productImage(id)}" alt="${name}" loading="lazy" />
+                  ${pictureTag(productImage(id), {
+                    alt: name,
+                    loading: 'eager',
+                    fetchpriority: 'high',
+                  })}
                 </div>
                 <div class="level-body">
                   <h2>${name}</h2>
@@ -187,7 +228,7 @@ export class GameApp {
       .map((c) => {
         const selected = e.cupId === c.id ? 'selected' : '';
         return `<button type="button" class="mat cup ${selected}" data-cup="${c.id}" style="--mat:${CUP_COLORS[c.id] || '#ccc'}">
-          <span class="mat-thumb"><img src="${materialImage(c.id)}" alt="" loading="lazy" /></span>
+          <span class="mat-thumb">${pictureTag(materialImage(c.id), { alt: '', loading: 'lazy' })}</span>
           <b>${c.name}</b>
         </button>`;
       })
@@ -202,7 +243,7 @@ export class GameApp {
           (m.id === 'M45' && e.iceFilled);
         const active = current?.materialId === m.id;
         return `<button type="button" class="mat ${done ? 'used' : ''} ${active ? 'active' : ''}" data-mat="${m.id}" style="--mat:${MAT_COLORS[m.id] || '#ddd'}">
-          <span class="mat-thumb"><img src="${materialImage(m.id)}" alt="" loading="lazy" /></span>
+          <span class="mat-thumb">${pictureTag(materialImage(m.id), { alt: '', loading: 'lazy' })}</span>
           <b>${m.name}${done ? ' ✔' : ''}</b><small>${m.interaction === 'slider' ? '滑块' : m.category}</small>
         </button>`;
       })
@@ -247,7 +288,12 @@ export class GameApp {
               <div class="vessel serve ${e.cupId ? 'has-cup' : ''} ${this.pouring ? 'receiving' : ''}">
                 <div class="vessel-label">出品杯</div>
                 <div class="cup-visual" style="--cup:${CUP_COLORS[e.cupId] || '#bcd'}">
-                  <img class="vessel-photo" src="${vesselImage('serve')}" alt="出品杯" />
+                  ${pictureTag(vesselImage('serve'), {
+                    alt: '出品杯',
+                    className: 'vessel-photo',
+                    loading: 'eager',
+                    fetchpriority: 'high',
+                  })}
                   <div class="fill-stage">
                     <div class="fill">${baseLayers}${e.poured ? mixLayers : ''}</div>
                   </div>
@@ -258,7 +304,12 @@ export class GameApp {
               <div class="vessel mix ${e.shakeAnimating ? 'shaking' : ''} ${this.blending ? 'blending' : ''} ${this.pouring ? 'pouring' : ''}">
                 <div class="vessel-label">${v.mixContainer}</div>
                 <div class="shaker-visual">
-                  <img class="vessel-photo" src="${vesselImage(v.mixContainer)}" alt="${v.mixContainer}" />
+                  ${pictureTag(vesselImage(v.mixContainer), {
+                    alt: v.mixContainer,
+                    className: 'vessel-photo',
+                    loading: 'eager',
+                    fetchpriority: 'high',
+                  })}
                   <div class="fill-stage">
                     <div class="fill">${!e.poured ? mixLayers : ''}${e.iceFilled && !e.poured ? `<div class="ice">❄ 液位 ${v.fillLineCc}cc</div>` : ''}</div>
                     <div class="fill-line" data-cc="${v.fillLineCc}"></div>
@@ -302,7 +353,7 @@ export class GameApp {
             <div class="confetti" aria-hidden="true">${Array.from({ length: 18 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>
             <h2>制作正确</h2>
             <div class="finish-art" style="--accent:${CUP_COLORS[e.cupId] || '#9fd6e8'}">
-              <img src="${productImage(v.levelId)}" alt="${v.productName}" />
+              ${pictureTag(productImage(v.levelId), { alt: v.productName, loading: 'eager' })}
             </div>
             <p class="finish-name">${v.productName} · ${v.size}</p>
             <div class="modal-actions">
@@ -351,7 +402,7 @@ export class GameApp {
     const b = target.getBoundingClientRect();
     const chip = document.createElement('div');
     chip.className = 'fly-chip';
-    chip.style.backgroundImage = `url(${materialImage(matId)})`;
+    chip.style.backgroundImage = `url(${materialImage(matId).webp})`;
     chip.style.left = `${a.left + a.width / 2 - 22}px`;
     chip.style.top = `${a.top + a.height / 2 - 22}px`;
     layer.appendChild(chip);
