@@ -52,6 +52,20 @@ function describeItem(item, mats) {
   return `${name} · 滑块至 ${formatAmount(item.target, item)}（${item.step}${item.unitLabel || item.unit || ''}/格 · 第${item.gridIndex}格）`;
 }
 
+function atmosphereBubbles(count = 8) {
+  return Array.from({ length: count }, (_, i) => {
+    const left = 8 + ((i * 17) % 84);
+    const delay = ((i * 0.7) % 5).toFixed(1);
+    const dur = (7 + (i % 4)).toFixed(1);
+    const size = 6 + (i % 5) * 3;
+    return `<span class="bubble" style="--l:${left}%;--d:${delay}s;--t:${dur}s;--s:${size}px"></span>`;
+  }).join('');
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+}
+
 export class GameApp {
   constructor(root, config) {
     this.root = root;
@@ -60,7 +74,9 @@ export class GameApp {
     this.blendProgress = 0;
     this.blending = false;
     this.shakeAnimating = false;
+    this.pouring = false;
     this.sliderValue = null;
+    this._fxBusy = false;
   }
 
   start() {
@@ -71,7 +87,7 @@ export class GameApp {
     const products = [...new Map(this.config.variants.map((v) => [v.levelId, v.productName])).entries()];
     this.root.innerHTML = `
       <div class="shell home">
-        <div class="atmosphere" aria-hidden="true"></div>
+        <div class="atmosphere" aria-hidden="true">${atmosphereBubbles(10)}</div>
         <header class="hero">
           <p class="eyebrow">茶饮实训 · 互动关卡</p>
           <h1>饮品制作小游戏</h1>
@@ -161,21 +177,25 @@ export class GameApp {
       .join('');
 
     const baseLayers = e.baseAdded
-      .map((x) => `<div class="layer" style="--c:${MAT_COLORS[x.materialId]}">${mats[x.materialId]?.name}</div>`)
+      .map(
+        (x, i) =>
+          `<div class="layer" style="--c:${MAT_COLORS[x.materialId]};--i:${i}">${mats[x.materialId]?.name}</div>`
+      )
       .join('');
     const mixLayers = e.mixAdded
-      .map((x) => {
+      .map((x, i) => {
         const label =
           x.interaction === 'slider'
             ? `${mats[x.materialId]?.name} ${x.amount}${x.unit || ''}`
             : mats[x.materialId]?.name;
-        return `<div class="layer" style="--c:${MAT_COLORS[x.materialId]}">${label} ✔</div>`;
+        return `<div class="layer" style="--c:${MAT_COLORS[x.materialId]};--i:${i}">${label} ✔</div>`;
       })
       .join('');
 
     this.root.innerHTML = `
       <div class="shell station">
-        <div class="atmosphere" aria-hidden="true"></div>
+        <div class="atmosphere" aria-hidden="true">${atmosphereBubbles(7)}</div>
+        <div class="fx-layer" id="fx-layer" aria-hidden="true"></div>
         <header class="topbar">
           <button type="button" class="btn ghost" id="btn-home">返回选关</button>
           <div class="title-block">
@@ -199,17 +219,18 @@ export class GameApp {
             <div class="toast ${e.lastTone}" id="toast">${e.lastMessage || step.correctAction}</div>
 
             <div class="bench-row">
-              <div class="vessel serve ${e.cupId ? 'has-cup' : ''}">
+              <div class="vessel serve ${e.cupId ? 'has-cup' : ''} ${this.pouring ? 'receiving' : ''}">
                 <div class="vessel-label">出品杯</div>
                 <div class="cup-visual" style="--cup:${CUP_COLORS[e.cupId] || '#bcd'}">
                   <img class="vessel-photo" src="${vesselImage('serve')}" alt="出品杯" />
                   <div class="fill-stage">
                     <div class="fill">${baseLayers}${e.poured ? mixLayers : ''}</div>
                   </div>
+                  <div class="splash" aria-hidden="true"></div>
                 </div>
               </div>
 
-              <div class="vessel mix ${e.shakeAnimating ? 'shaking' : ''} ${this.blending ? 'blending' : ''}">
+              <div class="vessel mix ${e.shakeAnimating ? 'shaking' : ''} ${this.blending ? 'blending' : ''} ${this.pouring ? 'pouring' : ''}">
                 <div class="vessel-label">${v.mixContainer}</div>
                 <div class="shaker-visual">
                   <img class="vessel-photo" src="${vesselImage(v.mixContainer)}" alt="${v.mixContainer}" />
@@ -217,6 +238,8 @@ export class GameApp {
                     <div class="fill">${!e.poured ? mixLayers : ''}${e.iceFilled && !e.poured ? `<div class="ice">❄ 液位 ${v.fillLineCc}cc</div>` : ''}</div>
                     <div class="fill-line" data-cc="${v.fillLineCc}"></div>
                   </div>
+                  <div class="pour-stream" aria-hidden="true"></div>
+                  <div class="splash" aria-hidden="true"></div>
                 </div>
               </div>
             </div>
@@ -235,13 +258,13 @@ export class GameApp {
         ${
           e.finished
             ? `<div class="modal show" id="result-modal" role="dialog" aria-modal="true">
-          <div class="modal-card">
+          <div class="modal-card celebrate">
+            <div class="confetti" aria-hidden="true">${Array.from({ length: 18 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>
             <h2>制作正确</h2>
             <div class="finish-art" style="--accent:${CUP_COLORS[e.cupId] || '#9fd6e8'}">
-              <div class="finish-cup"></div>
-              <p>${v.finishImage}</p>
+              <img src="${productImage(v.levelId)}" alt="${v.productName}" />
             </div>
-            <p>${v.productName} · ${v.size}</p>
+            <p class="finish-name">${v.productName} · ${v.size}</p>
             <div class="modal-actions">
               <button type="button" class="btn primary" id="btn-again">再做一杯</button>
               <button type="button" class="btn ghost" id="btn-back">返回选关</button>
@@ -254,6 +277,73 @@ export class GameApp {
     `;
 
     this.bindStation();
+  }
+
+  pulsePress(el) {
+    if (!el || prefersReducedMotion()) return;
+    el.classList.remove('is-press');
+    void el.offsetWidth;
+    el.classList.add('is-press');
+  }
+
+  burstAt(x, y, color = '#e2a35a') {
+    if (prefersReducedMotion()) return;
+    const layer = this.root.querySelector('#fx-layer');
+    if (!layer) return;
+    for (let i = 0; i < 8; i += 1) {
+      const p = document.createElement('span');
+      p.className = 'spark';
+      const ang = (Math.PI * 2 * i) / 8;
+      const dist = 28 + Math.random() * 28;
+      p.style.setProperty('--x', `${Math.cos(ang) * dist}px`);
+      p.style.setProperty('--y', `${Math.sin(ang) * dist}px`);
+      p.style.setProperty('--c', color);
+      p.style.left = `${x}px`;
+      p.style.top = `${y}px`;
+      layer.appendChild(p);
+      setTimeout(() => p.remove(), 520);
+    }
+  }
+
+  flyChipToVessel(fromEl, matId, toMixer = true) {
+    if (prefersReducedMotion() || !fromEl) return Promise.resolve();
+    const layer = this.root.querySelector('#fx-layer');
+    const target = this.root.querySelector(toMixer ? '.vessel.mix .shaker-visual' : '.vessel.serve .cup-visual');
+    if (!layer || !target) return Promise.resolve();
+
+    const a = fromEl.getBoundingClientRect();
+    const b = target.getBoundingClientRect();
+    const chip = document.createElement('div');
+    chip.className = 'fly-chip';
+    chip.style.backgroundImage = `url(${materialImage(matId)})`;
+    chip.style.left = `${a.left + a.width / 2 - 22}px`;
+    chip.style.top = `${a.top + a.height / 2 - 22}px`;
+    layer.appendChild(chip);
+
+    const dx = b.left + b.width / 2 - (a.left + a.width / 2);
+    const dy = b.top + b.height * 0.55 - (a.top + a.height / 2);
+    requestAnimationFrame(() => {
+      chip.style.transform = `translate(${dx}px, ${dy}px) scale(0.55)`;
+      chip.style.opacity = '0.15';
+    });
+
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        chip.remove();
+        target.classList.add('catch');
+        this.burstAt(b.left + b.width / 2, b.top + b.height * 0.55, MAT_COLORS[matId] || '#e2a35a');
+        setTimeout(() => target.classList.remove('catch'), 380);
+        resolve();
+      }, 420);
+    });
+  }
+
+  splashVessel(selector = '.vessel.mix') {
+    const splash = this.root.querySelector(`${selector} .splash`);
+    if (!splash || prefersReducedMotion()) return;
+    splash.classList.remove('go');
+    void splash.offsetWidth;
+    splash.classList.add('go');
   }
 
   describeExpected(step, mats) {
@@ -395,7 +485,10 @@ export class GameApp {
     });
 
     this.root.querySelectorAll('[data-cup]').forEach((btn) => {
-      btn.addEventListener('click', () => this.applyResult(e.selectCup(btn.dataset.cup)));
+      btn.addEventListener('click', () => {
+        this.pulsePress(btn);
+        this.applyResult(e.selectCup(btn.dataset.cup), { fromEl: btn, matId: btn.dataset.cup, toMixer: false });
+      });
     });
 
     this.root.querySelectorAll('[data-mat]').forEach((btn) => {
@@ -403,9 +496,10 @@ export class GameApp {
         const matId = btn.dataset.mat;
         const step = e.currentStep;
         const item = e.currentItem;
+        this.pulsePress(btn);
 
         if (step.expected.type === 'fillIce' && matId === 'M45') {
-          this.applyResult(e.addIce(step.expected.target));
+          this.applyResult(e.addIce(step.expected.target), { fromEl: btn, matId, toMixer: true });
           return;
         }
 
@@ -421,7 +515,7 @@ export class GameApp {
         }
 
         if (item?.interaction === 'click' && matId === item.materialId) {
-          this.applyResult(e.clickAdd(matId, step.expected.target));
+          this.applyResult(e.clickAdd(matId, step.expected.target), { fromEl: btn, matId, toMixer: step.expected.target !== '出品杯' });
           return;
         }
 
@@ -430,21 +524,37 @@ export class GameApp {
             this.applyResult(e.clickAdd(matId, step.expected.target));
             return;
           }
-          // 已是当前滑块物料，聚焦面板即可
+          const panel = this.root.querySelector('.slider-panel');
+          panel?.classList.add('nudge');
+          setTimeout(() => panel?.classList.remove('nudge'), 320);
           this.root.querySelector('#amount-slider')?.focus();
           return;
         }
 
-        this.applyResult(e.clickAdd(matId, step.expected.target));
+        this.applyResult(e.clickAdd(matId, step.expected.target), {
+          fromEl: btn,
+          matId,
+          toMixer: step.expected.target !== '出品杯',
+        });
       });
     });
 
     this.root.querySelector('#btn-click-add')?.addEventListener('click', (ev) => {
       const matId = ev.currentTarget.dataset.mat;
-      this.applyResult(e.clickAdd(matId, e.currentStep.expected.target));
+      this.pulsePress(ev.currentTarget);
+      const shelfBtn = this.root.querySelector(`[data-mat="${matId}"]`);
+      this.applyResult(e.clickAdd(matId, e.currentStep.expected.target), {
+        fromEl: shelfBtn || ev.currentTarget,
+        matId,
+        toMixer: e.currentStep.expected.target !== '出品杯',
+      });
     });
 
-    this.root.querySelector('#btn-stir')?.addEventListener('click', () => {
+    this.root.querySelector('#btn-stir')?.addEventListener('click', (ev) => {
+      this.pulsePress(ev.currentTarget);
+      const mix = this.root.querySelector('.vessel.mix');
+      mix?.classList.add('stirring');
+      setTimeout(() => mix?.classList.remove('stirring'), 520);
       this.applyResult(e.stir());
     });
 
@@ -466,44 +576,64 @@ export class GameApp {
             span.textContent = '✔ 已对准，请点确认加入';
             readout.appendChild(span);
           }
-        } else if (tag) {
-          tag.remove();
+          this.root.querySelector('#btn-slider-confirm')?.classList.add('ready-pulse');
+        } else {
+          if (tag) tag.remove();
+          this.root.querySelector('#btn-slider-confirm')?.classList.remove('ready-pulse');
         }
       };
 
-      slider.addEventListener('input', () => sync(slider.value));
-      this.root.querySelector('#btn-slider-dec')?.addEventListener('click', () => {
+      slider.addEventListener('input', () => {
+        sync(slider.value);
+        slider.classList.add('sliding');
+        clearTimeout(this._slideTimer);
+        this._slideTimer = setTimeout(() => slider.classList.remove('sliding'), 120);
+      });
+      this.root.querySelector('#btn-slider-dec')?.addEventListener('click', (ev) => {
+        this.pulsePress(ev.currentTarget);
         sync(Number(this.sliderValue) - item.step);
         slider.value = this.sliderValue;
       });
-      this.root.querySelector('#btn-slider-inc')?.addEventListener('click', () => {
+      this.root.querySelector('#btn-slider-inc')?.addEventListener('click', (ev) => {
+        this.pulsePress(ev.currentTarget);
         sync(Number(this.sliderValue) + item.step);
         slider.value = this.sliderValue;
       });
-      this.root.querySelector('#btn-slider-confirm')?.addEventListener('click', () => {
-        this.applyResult(e.confirmSlider(item.materialId, this.sliderValue, { auto: false }));
+      this.root.querySelector('#btn-slider-confirm')?.addEventListener('click', (ev) => {
+        this.pulsePress(ev.currentTarget);
+        const shelfBtn = this.root.querySelector(`[data-mat="${item.materialId}"]`);
+        this.applyResult(e.confirmSlider(item.materialId, this.sliderValue, { auto: false }), {
+          fromEl: shelfBtn || ev.currentTarget,
+          matId: item.materialId,
+          toMixer: e.currentStep.expected.target !== '出品杯',
+        });
       });
     }
 
-    this.root.querySelector('#btn-shake')?.addEventListener('click', () => {
+    this.root.querySelector('#btn-shake')?.addEventListener('click', (ev) => {
+      if (this._fxBusy) return;
+      this.pulsePress(ev.currentTarget);
       this.shakeAnimating = true;
+      this.root.querySelector('.vessel.mix')?.classList.add('shaking');
+      this.splashVessel('.vessel.mix');
       const r = e.shakeOnce();
-      this.applyResult(r);
-      setTimeout(() => {
+      this.applyResult(r, { delayMs: prefersReducedMotion() ? 0 : 360 }).finally(() => {
         this.shakeAnimating = false;
-        if (!e.finished) this.renderStation();
-      }, 280);
+      });
     });
 
-    this.root.querySelector('#btn-blend')?.addEventListener('click', () => {
+    this.root.querySelector('#btn-blend')?.addEventListener('click', (ev) => {
       if (this.blending || e.blendDone) return;
+      this.pulsePress(ev.currentTarget);
       this.blending = true;
       this.blendProgress = 0;
       playFeedback('blend');
+      this.root.querySelector('.vessel.mix')?.classList.add('blending');
       const timer = setInterval(() => {
         this.blendProgress += 8;
         const bar = this.root.querySelector('#btn-blend .bar i');
         if (bar) bar.style.width = `${Math.min(this.blendProgress, 100)}%`;
+        if (this.blendProgress % 24 === 0) this.splashVessel('.vessel.mix');
         if (this.blendProgress >= 100) {
           clearInterval(timer);
           this.blending = false;
@@ -512,15 +642,25 @@ export class GameApp {
       }, 60);
     });
 
-    this.root.querySelector('#btn-pour')?.addEventListener('click', () => {
+    this.root.querySelector('#btn-pour')?.addEventListener('click', async (ev) => {
+      if (this._fxBusy || !e.canPour()) return;
+      this.pulsePress(ev.currentTarget);
+      if (!prefersReducedMotion()) {
+        this._fxBusy = true;
+        this.pouring = true;
+        this.renderStation();
+        await new Promise((r) => setTimeout(r, 620));
+        this.pouring = false;
+        this._fxBusy = false;
+      }
       this.applyResult(e.pour());
     });
   }
 
-  applyResult(result) {
+  async applyResult(result, opts = {}) {
+    if (this._fxBusy && opts.fromEl) return;
     playFeedback(result.feedbackKey || (result.ok ? 'ok' : 'error'));
     if (result.advanced || result.feedbackKey === 'slider' || result.feedbackKey === 'ok') {
-      // 完成一项后重置滑块
       if (result.ok) this.sliderValue = null;
     }
     if (!result.ok) {
@@ -530,11 +670,24 @@ export class GameApp {
         toast.textContent = result.message;
       }
       this.root.querySelector('.bench')?.classList.add('error-flash');
+      this.root.querySelector('.vessel.mix')?.classList.add('reject');
       this.engine.lastMessage = result.message;
       this.engine.lastTone = result.tone;
-      setTimeout(() => this.renderStation(), 280);
+      setTimeout(() => this.renderStation(), 320);
       return;
     }
+
+    if (result.ok && opts.fromEl && opts.matId && !prefersReducedMotion()) {
+      this._fxBusy = true;
+      await this.flyChipToVessel(opts.fromEl, opts.matId, opts.toMixer !== false);
+      this.splashVessel(opts.toMixer === false ? '.vessel.serve' : '.vessel.mix');
+      this._fxBusy = false;
+    }
+
+    if (opts.delayMs) {
+      await new Promise((r) => setTimeout(r, opts.delayMs));
+    }
+
     this.engine.lastMessage = result.message;
     this.engine.lastTone = result.tone;
     this.renderStation();
