@@ -318,29 +318,31 @@ export class GameApp {
     this.clearModal();
     this.ensureProductPreloads();
     const products = [...new Map(this.config.variants.map((v) => [v.levelId, v.productName])).entries()];
+    const homeBg = assetPair('assets/bg/home-store');
     this.root.innerHTML = `
-      <div class="shell home q-home">
-        <div class="atmosphere" aria-hidden="true"></div>
-        <div class="home-bubbles" aria-hidden="true">
-          <i></i><i></i><i></i><i></i><i></i>
+      <div class="shell home store-home">
+        <div class="home-scene" aria-hidden="true">
+          ${pictureTag(homeBg, {
+            alt: '',
+            className: 'home-scene-photo',
+            loading: 'eager',
+            fetchpriority: 'high',
+            width: 1600,
+            height: 900,
+          })}
+          <div class="home-scene-veil"></div>
         </div>
         <header class="hero">
-          <div class="brand-mark" aria-hidden="true">茶</div>
-          <p class="eyebrow">NECTAR SHAKER</p>
+          <p class="eyebrow">门店实训</p>
           <h1>蜜茶摇摇乐</h1>
-          <p class="lede">横屏进入门店操作台实训</p>
-          <ul class="hero-tags">
-            <li>门店操作台</li>
-            <li>糖 0.25 步进</li>
-            <li>一点摇满 20</li>
-          </ul>
+          <p class="lede">按真实操作台流程做一杯</p>
         </header>
         <section class="level-grid">
           ${products
             .map(([id, name], idx) => {
               const sizes = this.config.variants.filter((v) => v.levelId === id);
               const tip = id === 'G01' ? '摇雪克 · 点一下=20下' : '冰沙机 · 1档打碎';
-              const badge = id === 'G01' ? '雪克' : '冰沙';
+              const badge = id === 'G01' ? '雪克杯' : '冰沙杯';
               return `
               <article class="level-card" style="--i:${idx}">
                 <div class="level-media">
@@ -376,7 +378,7 @@ export class GameApp {
             })
             .join('')}
         </section>
-        <p class="home-foot">点规格开始 · 操作台建议横屏</p>
+        <p class="home-foot">点规格进入操作台 · 建议横屏</p>
       </div>
     `;
     this.root.querySelectorAll('.size-btn').forEach((btn) => {
@@ -516,8 +518,9 @@ export class GameApp {
                 ? '启动冰沙机 1 档打碎'
                 : '将雪克/冰沙内容倒入出品杯';
 
+    const steelBg = assetPair('assets/bg/counter').webp;
     this.root.innerHTML = `
-      <div class="shell station store">
+      <div class="shell station store" style="--store-steel:url('${steelBg}')">
         <div class="fx-layer" id="fx-layer" aria-hidden="true"></div>
         <div class="rotate-gate" role="dialog" aria-live="polite">
           <div class="rotate-card">
