@@ -2174,6 +2174,13 @@ body:has(.shell.store),
   line-height: 1.35;
 }
 
+.order-rail .pick-hint {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: #6a5a45;
+}
+
 .order-rail .desk-only {
   display: none;
 }
