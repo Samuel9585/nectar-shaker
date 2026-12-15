@@ -7,9 +7,10 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const ASSETS = path.join(ROOT, 'public', 'assets');
 
 const PRESETS = {
-  products: { width: 720, quality: 68 },
-  materials: { width: 256, quality: 70 },
-  vessels: { width: 640, quality: 70 },
+  products: { width: 420, quality: 58 },
+  materials: { width: 128, quality: 62 },
+  vessels: { width: 280, quality: 62 },
+  tools: { width: 96, quality: 60 },
 };
 
 async function walk(dir) {
@@ -28,7 +29,8 @@ function presetFor(file) {
   if (rel.startsWith('products/')) return PRESETS.products;
   if (rel.startsWith('materials/')) return PRESETS.materials;
   if (rel.startsWith('vessels/')) return PRESETS.vessels;
-  return { width: 640, quality: 70 };
+  if (rel.startsWith('tools/')) return PRESETS.tools;
+  return { width: 280, quality: 62 };
 }
 
 async function writeAtomic(target, buffer) {
@@ -53,7 +55,7 @@ async function optimizeOne(file) {
   const webpBuf = await image.clone().webp({ quality, effort: 6 }).toBuffer();
   const jpgBuf = await image
     .clone()
-    .jpeg({ quality: Math.max(quality - 2, 60), mozjpeg: true })
+    .jpeg({ quality: Math.max(quality - 2, 55), mozjpeg: true })
     .toBuffer();
 
   await writeAtomic(webpOut, webpBuf);
@@ -84,7 +86,6 @@ for (const file of files) {
     );
   } catch (err) {
     console.error(`FAIL ${path.relative(ASSETS, file)}: ${err.message}`);
-    // fallback: copy to temp dir then process
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nectar-img-'));
     const tmpIn = path.join(tmpDir, path.basename(file));
     await fs.copyFile(file, tmpIn);
@@ -96,7 +97,7 @@ for (const file of files) {
       fit: 'inside',
     });
     const webpBuf = await image.clone().webp({ quality, effort: 6 }).toBuffer();
-    const jpgBuf = await image.clone().jpeg({ quality: Math.max(quality - 2, 60), mozjpeg: true }).toBuffer();
+    const jpgBuf = await image.clone().jpeg({ quality: Math.max(quality - 2, 55), mozjpeg: true }).toBuffer();
     const base = file.replace(/\.jpe?g$/i, '');
     await writeAtomic(`${base}.webp`, webpBuf);
     await writeAtomic(file, jpgBuf);

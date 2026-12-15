@@ -267,8 +267,40 @@ export class DrinkGameEngine {
     if (this.iceFilled) {
       return this._soft('已加冰至液位线', 'warn');
     }
+    // 兼容旧点击：直接按液位线完成（新 UI 走 confirmFillSlider）
     this.iceFilled = true;
     return this._advance(`已加冰至 ${step.expected.fillLineCc}cc 液位线`, 'success');
+  }
+
+  /** 冰块/热水等定容滑块：拖到 fillLineCc / amountTarget 后确认 */
+  confirmFillSlider(materialId, value) {
+    const step = this.currentStep;
+    const expected = step?.expected;
+    if (!expected || expected.type !== 'fillIce') {
+      return this._fail('当前步骤不是定容加冰');
+    }
+    if (materialId !== expected.materialId) {
+      return this._fail('请使用冰块滑块加至液位线', 'error');
+    }
+    if (this.iceFilled) {
+      return this._soft('已加冰至液位线', 'warn');
+    }
+
+    const item = {
+      step: expected.step ?? 5,
+      min: expected.min ?? 5,
+      max: expected.max ?? 700,
+      target: expected.amountTarget ?? expected.fillLineCc,
+      toleranceSteps: 0,
+      unitLabel: 'ml',
+    };
+    const snapped = snapSliderValue(item, value);
+    if (!isSliderOnTarget(item, snapped)) {
+      return this._fail(`未到液位线，请调整到 ${expected.fillLineCc}cc`, 'error');
+    }
+
+    this.iceFilled = true;
+    return this._advance(`已加冰至 ${expected.fillLineCc}cc 液位线`, 'success');
   }
 
   shakeOnce() {
