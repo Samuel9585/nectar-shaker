@@ -334,7 +334,7 @@ export class GameApp {
         </div>
         <header class="hero">
           <p class="eyebrow">门店实训</p>
-          <h1>蜜茶摇摇乐</h1>
+          <h1>悸动摇摇乐</h1>
           <p class="lede">按真实操作台流程做一杯</p>
         </header>
         <section class="level-grid">
