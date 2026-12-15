@@ -25,6 +25,20 @@ const MAT_COLORS = {
   M45: '#dff6ff',
 };
 
+/** 门店器具：舀取/夹取配套工具 */
+const TOOL_MAP = {
+  M02: { id: 'slotted', label: '漏勺', verb: '舀取' },
+  M05: { id: 'tongs', label: '夹子', verb: '夹取' },
+  M09: { id: 'slotted', label: '漏勺', verb: '舀取' },
+  M23: { id: 'round', label: '圆勺', verb: '舀取' },
+  M31: { id: 'jigger', label: '盎司杯', verb: '量取' },
+  M32: { id: 'jigger', label: '量杯', verb: '量取' },
+  M34: { id: 'jigger', label: '量杯', verb: '量取' },
+  M35: { id: 'jigger', label: '量杯', verb: '量取' },
+  M44: { id: 'jigger', label: '量杯', verb: '量取' },
+  M45: { id: 'ice', label: '冰铲', verb: '铲取' },
+};
+
 const BASE = import.meta.env.BASE_URL || '/';
 
 function assetUrl(path) {
@@ -55,6 +69,14 @@ function vesselImage(kind) {
   return assetPair('assets/vessels/serve');
 }
 
+function toolImage(toolId) {
+  return assetPair(`assets/tools/${toolId}`);
+}
+
+function toolFor(matId) {
+  return TOOL_MAP[matId] || { id: 'slotted', label: '工具', verb: '取用' };
+}
+
 function pictureTag(pair, { alt = '', className = '', loading = 'lazy', fetchpriority } = {}) {
   const attrs = [
     className ? `class="${className}"` : '',
@@ -74,20 +96,12 @@ function pictureTag(pair, { alt = '', className = '', loading = 'lazy', fetchpri
 
 function describeItem(item, mats) {
   const name = mats[item.materialId]?.name || item.materialId;
+  const tool = toolFor(item.materialId);
   if (item.interaction === 'click') {
-    return `${name} · 点 ${item.clicksNeeded} 次（${item.clickIncrement}${item.unit}/次）`;
+    return `${name} · 用${tool.label}${tool.verb} ${item.clicksNeeded} 次（${item.clickIncrement}${item.unit}/次）`;
   }
-  return `${name} · 滑块至 ${formatAmount(item.target, item)}（${item.step}${item.unitLabel || item.unit || ''}/格 · 第${item.gridIndex}格）`;
-}
-
-function atmosphereBubbles(count = 8) {
-  return Array.from({ length: count }, (_, i) => {
-    const left = 8 + ((i * 17) % 84);
-    const delay = ((i * 0.7) % 5).toFixed(1);
-    const dur = (7 + (i % 4)).toFixed(1);
-    const size = 6 + (i % 5) * 3;
-    return `<span class="bubble" style="--l:${left}%;--d:${delay}s;--t:${dur}s;--s:${size}px"></span>`;
-  }).join('');
+  const stepLabel = item.materialId === 'M31' ? '0.25/格' : `${item.step}${item.unitLabel || item.unit || ''}/格`;
+  return `${name} · 滑块至 ${formatAmount(item.target, item)}（${stepLabel}）`;
 }
 
 function prefersReducedMotion() {
@@ -156,11 +170,11 @@ export class GameApp {
     const products = [...new Map(this.config.variants.map((v) => [v.levelId, v.productName])).entries()];
     this.root.innerHTML = `
       <div class="shell home">
-        <div class="atmosphere" aria-hidden="true">${atmosphereBubbles(10)}</div>
+        <div class="atmosphere" aria-hidden="true"></div>
         <header class="hero">
-          <p class="eyebrow">茶饮实训 · 互动关卡</p>
+          <p class="eyebrow">茶饮实训 · 门店操作台</p>
           <h1>饮品制作小游戏</h1>
-          <p class="lede">跟着配方一步步做：小料点一下加一份，液体拖滑块调用量。加错了会提醒你，做对了才往下走。</p>
+          <p class="lede">模拟门店台面实操：用配套工具舀取/夹取小料，液体拖滑块（糖每格 0.25），摇雪克点一下即摇满 20 下。</p>
         </header>
         <section class="level-grid">
           ${products
@@ -179,7 +193,7 @@ export class GameApp {
                   <h2>${name}</h2>
                   <p class="level-id">${id}</p>
                   <p class="level-tip">${
-                    id === 'G01' ? '关键动作：摇雪克 20 下' : '关键动作：冰沙机 1 档打碎'
+                    id === 'G01' ? '关键动作：点一下摇雪克 = 20 下' : '关键动作：冰沙机 1 档打碎'
                   }</p>
                   <div class="size-row">
                     ${sizes
@@ -209,44 +223,84 @@ export class GameApp {
     });
   }
 
+  renderBin(m, { done, active, expected }) {
+    const tool = toolFor(m.id);
+    const kind = m.interaction === 'slider' ? 'liquid' : m.category === '加冰' ? 'ice' : 'solid';
+    return `
+      <button type="button"
+        class="bin ${kind} ${done ? 'used' : ''} ${active ? 'active' : ''} ${expected ? 'expected' : ''}"
+        data-mat="${m.id}"
+        style="--mat:${MAT_COLORS[m.id] || '#ddd'}">
+        <span class="bin-tray">
+          ${pictureTag(materialImage(m.id), { alt: m.name, loading: 'lazy' })}
+          <span class="bin-tool" title="${tool.label}">
+            ${pictureTag(toolImage(tool.id), { alt: tool.label, loading: 'lazy' })}
+          </span>
+        </span>
+        <span class="bin-name">${m.name}${done ? ' ✔' : ''}</span>
+        <span class="bin-meta">${tool.verb} · ${tool.label}${m.interaction === 'slider' ? ' · 滑块' : ''}</span>
+      </button>`;
+  }
+
   renderStation() {
     const e = this.engine;
     const v = e.variant;
     const mats = e.materialMap;
     const step = e.currentStep;
     const cups = this.config.materials.filter((m) => m.category === '杯具');
-    const ingredients = this.config.materials.filter((m) => m.category !== '杯具' && m.inUse !== false);
-
-    const stepList = e.machine.steps
-      .map((s, i) => {
-        const cls = i < e.stepIndex ? 'done' : i === e.stepIndex ? 'current' : '';
-        return `<li class="${cls}"><span class="n">${i}</span>${s.stepName}</li>`;
-      })
-      .join('');
-
-    const cupChoices = cups
-      .map((c) => {
-        const selected = e.cupId === c.id ? 'selected' : '';
-        return `<button type="button" class="mat cup ${selected}" data-cup="${c.id}" style="--mat:${CUP_COLORS[c.id] || '#ccc'}">
-          <span class="mat-thumb">${pictureTag(materialImage(c.id), { alt: '', loading: 'lazy' })}</span>
-          <b>${c.name}</b>
-        </button>`;
-      })
-      .join('');
+    const solids = this.config.materials.filter(
+      (m) => m.inUse !== false && (m.category === '冷藏小料' || m.category === '常温小料')
+    );
+    const liquids = this.config.materials.filter((m) => m.inUse !== false && m.category === '液体类');
+    const ices = this.config.materials.filter((m) => m.inUse !== false && m.category === '加冰');
 
     const current = e.currentItem;
-    const matChoices = ingredients
-      .map((m) => {
-        const done =
-          e.baseAdded.some((x) => x.materialId === m.id) ||
-          e.mixAdded.some((x) => x.materialId === m.id) ||
-          (m.id === 'M45' && e.iceFilled);
-        const active = current?.materialId === m.id;
-        return `<button type="button" class="mat ${done ? 'used' : ''} ${active ? 'active' : ''}" data-mat="${m.id}" style="--mat:${MAT_COLORS[m.id] || '#ddd'}">
-          <span class="mat-thumb">${pictureTag(materialImage(m.id), { alt: '', loading: 'lazy' })}</span>
-          <b>${m.name}${done ? ' ✔' : ''}</b><small>${m.interaction === 'slider' ? '滑块' : m.category}</small>
-        </button>`;
+    const isDone = (id) =>
+      e.baseAdded.some((x) => x.materialId === id) ||
+      e.mixAdded.some((x) => x.materialId === id) ||
+      (id === 'M45' && e.iceFilled);
+
+    const cupBins = cups
+      .map((c) => {
+        const selected = e.cupId === c.id ? 'selected' : '';
+        const expected = step.expected.type === 'selectCup' && step.expected.cupId === c.id;
+        return `
+          <button type="button" class="bin cup ${selected} ${expected ? 'expected' : ''}" data-cup="${c.id}" style="--mat:${CUP_COLORS[c.id] || '#ccc'}">
+            <span class="bin-tray">${pictureTag(materialImage(c.id), { alt: c.name, loading: 'lazy' })}</span>
+            <span class="bin-name">${c.name}</span>
+            <span class="bin-meta">取杯贴标</span>
+          </button>`;
       })
+      .join('');
+
+    const solidBins = solids
+      .map((m) =>
+        this.renderBin(m, {
+          done: isDone(m.id),
+          active: current?.materialId === m.id,
+          expected: current?.materialId === m.id,
+        })
+      )
+      .join('');
+
+    const liquidBins = liquids
+      .map((m) =>
+        this.renderBin(m, {
+          done: isDone(m.id),
+          active: current?.materialId === m.id,
+          expected: current?.materialId === m.id,
+        })
+      )
+      .join('');
+
+    const iceBins = ices
+      .map((m) =>
+        this.renderBin(m, {
+          done: isDone(m.id),
+          active: step.expected.type === 'fillIce',
+          expected: step.expected.type === 'fillIce',
+        })
+      )
       .join('');
 
     const baseLayers = e.baseAdded
@@ -261,30 +315,57 @@ export class GameApp {
           x.interaction === 'slider'
             ? `${mats[x.materialId]?.name} ${x.amount}${x.unit || ''}`
             : mats[x.materialId]?.name;
-        return `<div class="layer" style="--c:${MAT_COLORS[x.materialId]};--i:${i}">${label} ✔</div>`;
+        return `<div class="layer" style="--c:${MAT_COLORS[x.materialId]};--i:${i}">${label}</div>`;
       })
       .join('');
 
+    const stepHint = this.describeExpected(step, mats);
+    const guide =
+      step.expected.type === 'selectCup'
+        ? '先在台面选取正确杯子并贴杯'
+        : step.expected.type === 'addSequence'
+          ? current
+            ? `用${toolFor(current.materialId).label}${toolFor(current.materialId).verb}：${mats[current.materialId]?.name}`
+            : step.expected.requireStir && !e.stirDone
+              ? '物料已齐，请搅拌均匀'
+              : '本步物料已完成'
+          : step.expected.type === 'fillIce'
+            ? '用冰铲加冰至液位线'
+            : step.expected.type === 'shake'
+              ? `点一下雪克杯 = 摇满 ${step.expected.count} 下`
+              : step.expected.type === 'blend'
+                ? '启动冰沙机 1 档打碎'
+                : '将雪克/冰沙内容倒入出品杯';
+
     this.root.innerHTML = `
-      <div class="shell station">
-        <div class="atmosphere" aria-hidden="true">${atmosphereBubbles(7)}</div>
+      <div class="shell station store">
         <div class="fx-layer" id="fx-layer" aria-hidden="true"></div>
-        <header class="topbar">
-          <button type="button" class="btn ghost" id="btn-home">返回选关</button>
-          <div class="title-block">
-            <h1>${v.productName}</h1>
-            <p>${v.levelId} · ${v.size} · 默认${v.defaultSweetness}</p>
-          </div>
-          <button type="button" class="btn ghost danger" id="btn-discard">丢弃重做</button>
-        </header>
 
-        <ol class="steps">${stepList}</ol>
+        <div class="store-layout">
+          <aside class="order-rail">
+            <button type="button" class="btn ghost rail-btn" id="btn-home">返回选关</button>
+            <div class="order-card">
+              <p class="order-kicker">${v.levelId} · ${v.size}</p>
+              <h1>${v.productName}</h1>
+              <p class="order-sub">默认${v.defaultSweetness}</p>
+            </div>
+            <button type="button" class="btn danger-solid" id="btn-discard">丢弃本杯重做</button>
 
-        <div class="workspace">
-          <main class="panel bench">
-            <div class="toast ${e.lastTone}" id="toast">${e.lastMessage || step.correctAction}</div>
+            <ol class="steps compact">${e.machine.steps
+              .map((s, i) => {
+                const cls = i < e.stepIndex ? 'done' : i === e.stepIndex ? 'current' : '';
+                return `<li class="${cls}"><span class="n">${i + 1}</span>${s.stepName}</li>`;
+              })
+              .join('')}</ol>
 
-            <div class="bench-row">
+            <div class="toast ${e.lastTone}" id="toast">${e.lastMessage || guide}</div>
+            <div class="guide-box">
+              <strong>当前：${step.stepName}</strong>
+              <p>${guide}</p>
+              <p class="muted">${stepHint}</p>
+            </div>
+
+            <div class="rail-vessels">
               <div class="vessel serve ${e.cupId ? 'has-cup' : ''} ${this.pouring ? 'receiving' : ''}">
                 <div class="vessel-label">出品杯</div>
                 <div class="cup-visual" style="--cup:${CUP_COLORS[e.cupId] || '#bcd'}">
@@ -292,15 +373,11 @@ export class GameApp {
                     alt: '出品杯',
                     className: 'vessel-photo',
                     loading: 'eager',
-                    fetchpriority: 'high',
                   })}
-                  <div class="fill-stage">
-                    <div class="fill">${baseLayers}${e.poured ? mixLayers : ''}</div>
-                  </div>
+                  <div class="fill-stage"><div class="fill">${baseLayers}${e.poured ? mixLayers : ''}</div></div>
                   <div class="splash" aria-hidden="true"></div>
                 </div>
               </div>
-
               <div class="vessel mix ${e.shakeAnimating ? 'shaking' : ''} ${this.blending ? 'blending' : ''} ${this.pouring ? 'pouring' : ''}">
                 <div class="vessel-label">${v.mixContainer}</div>
                 <div class="shaker-visual">
@@ -308,10 +385,9 @@ export class GameApp {
                     alt: v.mixContainer,
                     className: 'vessel-photo',
                     loading: 'eager',
-                    fetchpriority: 'high',
                   })}
                   <div class="fill-stage">
-                    <div class="fill">${!e.poured ? mixLayers : ''}${e.iceFilled && !e.poured ? `<div class="ice">❄ 液位 ${v.fillLineCc}cc</div>` : ''}</div>
+                    <div class="fill">${!e.poured ? mixLayers : ''}${e.iceFilled && !e.poured ? `<div class="ice">❄ ${v.fillLineCc}cc</div>` : ''}</div>
                     <div class="fill-line" data-cc="${v.fillLineCc}"></div>
                   </div>
                   <div class="pour-stream" aria-hidden="true"></div>
@@ -322,20 +398,33 @@ export class GameApp {
 
             ${this.renderCurrentPanel(step, mats)}
             ${this.renderActionPanel(step, v)}
-
-            <div class="hint-box">
-              <strong>当前步骤：${step.stepName}</strong>
-              <p>${step.correctAction}</p>
-              <p class="muted">${this.describeExpected(step, mats)}</p>
-            </div>
-          </main>
-
-          <aside class="panel shelf">
-            <h3>杯子选择区</h3>
-            <div class="mat-grid cups">${cupChoices}</div>
-            <h3>物料陈列</h3>
-            <div class="mat-grid">${matChoices}</div>
           </aside>
+
+          <section class="counter" aria-label="门店操作台">
+            <div class="counter-head">
+              <h2>操作台</h2>
+              <p>点击料槽，使用配套工具完成舀取 / 夹取 / 量取</p>
+            </div>
+
+            <div class="counter-deck">
+              <div class="bin-section">
+                <h3>杯具区</h3>
+                <div class="bin-grid cups">${cupBins}</div>
+              </div>
+              <div class="bin-section">
+                <h3>小料区 · 漏勺 / 圆勺 / 夹子</h3>
+                <div class="bin-grid solids">${solidBins}</div>
+              </div>
+              <div class="bin-section">
+                <h3>液体区 · 量杯 / 滑块（糖 0.25/格）</h3>
+                <div class="bin-grid liquids">${liquidBins}</div>
+              </div>
+              <div class="bin-section">
+                <h3>定容区 · 冰铲</h3>
+                <div class="bin-grid ice">${iceBins}</div>
+              </div>
+            </div>
+          </section>
         </div>
       </div>
     `;
@@ -392,36 +481,46 @@ export class GameApp {
     }
   }
 
+  /** 沙威玛式舀取：工具从料槽飞向杯子 */
   flyChipToVessel(fromEl, matId, toMixer = true) {
     if (prefersReducedMotion() || !fromEl) return Promise.resolve();
     const layer = this.root.querySelector('#fx-layer');
     const target = this.root.querySelector(toMixer ? '.vessel.mix .shaker-visual' : '.vessel.serve .cup-visual');
     if (!layer || !target) return Promise.resolve();
 
+    const tool = toolFor(matId);
     const a = fromEl.getBoundingClientRect();
     const b = target.getBoundingClientRect();
-    const chip = document.createElement('div');
-    chip.className = 'fly-chip';
-    chip.style.backgroundImage = `url(${materialImage(matId).webp})`;
-    chip.style.left = `${a.left + a.width / 2 - 22}px`;
-    chip.style.top = `${a.top + a.height / 2 - 22}px`;
-    layer.appendChild(chip);
 
+    const scoop = document.createElement('div');
+    scoop.className = `scoop-actor tool-${tool.id}`;
+    scoop.innerHTML = `
+      <span class="scoop-tool" style="background-image:url(${toolImage(tool.id).webp})"></span>
+      <span class="scoop-mat" style="background-image:url(${materialImage(matId).webp})"></span>
+      <span class="scoop-label">${tool.verb}</span>
+    `;
+    scoop.style.left = `${a.left + a.width / 2 - 36}px`;
+    scoop.style.top = `${a.top + a.height / 2 - 36}px`;
+    layer.appendChild(scoop);
+
+    fromEl.classList.add('scooping');
     const dx = b.left + b.width / 2 - (a.left + a.width / 2);
     const dy = b.top + b.height * 0.55 - (a.top + a.height / 2);
+
     requestAnimationFrame(() => {
-      chip.style.transform = `translate(${dx}px, ${dy}px) scale(0.55)`;
-      chip.style.opacity = '0.15';
+      scoop.style.transform = `translate(${dx}px, ${dy}px) rotate(-18deg) scale(0.85)`;
+      scoop.style.opacity = '0.2';
     });
 
     return new Promise((resolve) => {
       setTimeout(() => {
-        chip.remove();
+        scoop.remove();
+        fromEl.classList.remove('scooping');
         target.classList.add('catch');
         this.burstAt(b.left + b.width / 2, b.top + b.height * 0.55, MAT_COLORS[matId] || '#e2a35a');
         setTimeout(() => target.classList.remove('catch'), 380);
         resolve();
-      }, 420);
+      }, 520);
     });
   }
 
@@ -439,8 +538,8 @@ export class GameApp {
     if (ex.type === 'addSequence') {
       return ex.items.map((it, i) => `${i + 1}. ${describeItem(it, mats)}`).join(' → ');
     }
-    if (ex.type === 'fillIce') return `加冰块至 ${ex.fillLineCc}cc 液位线`;
-    if (ex.type === 'shake') return `点击摇雪克，累计 ${ex.count} 下`;
+    if (ex.type === 'fillIce') return `用冰铲加冰至 ${ex.fillLineCc}cc 液位线`;
+    if (ex.type === 'shake') return `点一下雪克 = 摇满 ${ex.count} 下`;
     if (ex.type === 'blend') return `启动冰沙机 ${ex.gear} 档打碎`;
     if (ex.type === 'pour') return `将 ${ex.from} 倒入 ${ex.to}`;
     return '';
@@ -456,10 +555,11 @@ export class GameApp {
         const done = i < e.itemIndex;
         const cur = i === e.itemIndex;
         const name = mats[it.materialId]?.name;
+        const tool = toolFor(it.materialId);
         let detail = '';
         if (it.interaction === 'click') {
           const n = cur ? e.clickCount : done ? it.clicksNeeded : 0;
-          detail = `${n}/${it.clicksNeeded} 次`;
+          detail = `${tool.label} ${n}/${it.clicksNeeded}`;
         } else {
           detail = done ? `${formatAmount(it.target, it)} ✔` : `需 ${formatAmount(it.target, it)}`;
         }
@@ -481,21 +581,21 @@ export class GameApp {
     }
 
     const name = mats[item.materialId]?.name || item.materialId;
+    const tool = toolFor(item.materialId);
 
     if (item.interaction === 'click') {
       return `
         <div class="interact-panel">
-          <h3>当前：${name}（点选）</h3>
+          <h3>${tool.verb}${name}</h3>
           <ul class="item-check">${checklist}</ul>
-          <p class="progress-line">已加 <strong>${e.clickCount}</strong> / 需 ${item.clicksNeeded} 次
+          <p class="progress-line">用<strong>${tool.label}</strong> · 已 ${e.clickCount}/${item.clicksNeeded} 次
             （每次 +${item.clickIncrement}${item.unit}）</p>
           <button type="button" class="btn action" id="btn-click-add" data-mat="${item.materialId}">
-            点一下加入（夹子/勺）
+            ${tool.verb}一次
           </button>
         </div>`;
     }
 
-    // slider
     if (this.sliderValue == null || this._sliderFor !== item.materialId) {
       this.sliderValue = item.min;
       this._sliderFor = item.materialId;
@@ -504,24 +604,25 @@ export class GameApp {
     this.sliderValue = val;
     const onTarget = isSliderOnTarget(item, val);
     const need = formatAmount(item.target, item);
+    const isSugar = item.materialId === 'M31';
 
     return `
-      <div class="interact-panel slider-panel">
-        <h3>当前：${name}（滑块）</h3>
+      <div class="interact-panel slider-panel ${isSugar ? 'sugar' : ''}">
+        <h3>${isSugar ? '糖浆量取' : name}（每格 ${item.step}${item.unitLabel || ''}）</h3>
         <ul class="item-check">${checklist}</ul>
         <div class="slider-readout ${onTarget ? 'on-target' : ''}">
           <span class="cur-val" id="slider-cur">${formatAmount(val, item)}</span>
-          <span class="need-val">需 ${need}</span>
-          ${onTarget ? '<span class="ok-tag">✔ 已对准，请点确认加入</span>' : ''}
+          <span class="need-val">目标 ${need}</span>
+          ${onTarget ? '<span class="ok-tag">✔ 已对准，请确认加入</span>' : ''}
         </div>
         <div class="slider-row">
-          <button type="button" class="btn tiny" id="btn-slider-dec" aria-label="减一格">−</button>
+          <button type="button" class="btn tiny" id="btn-slider-dec">−${item.step}</button>
           <input type="range" id="amount-slider"
             min="${item.min}" max="${item.max}" step="${item.step}" value="${val}" />
-          <button type="button" class="btn tiny" id="btn-slider-inc" aria-label="加一格">＋</button>
+          <button type="button" class="btn tiny" id="btn-slider-inc">+${item.step}</button>
         </div>
         <button type="button" class="btn action" id="btn-slider-confirm" data-mat="${item.materialId}">
-          确认加入
+          确认量取加入
         </button>
       </div>`;
   }
@@ -536,7 +637,7 @@ export class GameApp {
       <div class="actions">
         ${
           canShake
-            ? `<button type="button" class="btn action shake" id="btn-shake">摇雪克 <em>${e.shakeCount}/${variant.action.count}</em></button>`
+            ? `<button type="button" class="btn action shake" id="btn-shake">摇雪克一键 ${variant.action.count} 下</button>`
             : ''
         }
         ${
@@ -548,7 +649,7 @@ export class GameApp {
             : ''
         }
         <button type="button" class="btn action pour" id="btn-pour" ${canPour ? '' : 'disabled'}>
-          倒入杯中
+          倒入出品杯
         </button>
       </div>
     `;
@@ -570,7 +671,11 @@ export class GameApp {
     this.root.querySelectorAll('[data-cup]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.pulsePress(btn);
-        this.applyResult(e.selectCup(btn.dataset.cup), { fromEl: btn, matId: btn.dataset.cup, toMixer: false });
+        this.applyResult(e.selectCup(btn.dataset.cup), {
+          fromEl: btn,
+          matId: btn.dataset.cup,
+          toMixer: false,
+        });
       });
     });
 
@@ -590,7 +695,7 @@ export class GameApp {
           this.applyResult({
             ok: false,
             advanced: false,
-            message: '当前步骤不能添加该物料',
+            message: '当前步骤请按左侧指引操作',
             tone: 'error',
             feedbackKey: 'error',
           });
@@ -598,7 +703,11 @@ export class GameApp {
         }
 
         if (item?.interaction === 'click' && matId === item.materialId) {
-          this.applyResult(e.clickAdd(matId, step.expected.target), { fromEl: btn, matId, toMixer: step.expected.target !== '出品杯' });
+          this.applyResult(e.clickAdd(matId, step.expected.target), {
+            fromEl: btn,
+            matId,
+            toMixer: step.expected.target !== '出品杯',
+          });
           return;
         }
 
@@ -607,9 +716,8 @@ export class GameApp {
             this.applyResult(e.clickAdd(matId, step.expected.target));
             return;
           }
-          const panel = this.root.querySelector('.slider-panel');
-          panel?.classList.add('nudge');
-          setTimeout(() => panel?.classList.remove('nudge'), 320);
+          this.root.querySelector('.slider-panel')?.classList.add('nudge');
+          setTimeout(() => this.root.querySelector('.slider-panel')?.classList.remove('nudge'), 320);
           this.root.querySelector('#amount-slider')?.focus();
           return;
         }
@@ -635,9 +743,8 @@ export class GameApp {
 
     this.root.querySelector('#btn-stir')?.addEventListener('click', (ev) => {
       this.pulsePress(ev.currentTarget);
-      const mix = this.root.querySelector('.vessel.mix');
-      mix?.classList.add('stirring');
-      setTimeout(() => mix?.classList.remove('stirring'), 520);
+      this.root.querySelector('.vessel.mix')?.classList.add('stirring');
+      setTimeout(() => this.root.querySelector('.vessel.mix')?.classList.remove('stirring'), 520);
       this.applyResult(e.stir());
     });
 
@@ -656,7 +763,7 @@ export class GameApp {
           if (!tag && readout) {
             const span = document.createElement('span');
             span.className = 'ok-tag';
-            span.textContent = '✔ 已对准，请点确认加入';
+            span.textContent = '✔ 已对准，请确认加入';
             readout.appendChild(span);
           }
           this.root.querySelector('#btn-slider-confirm')?.classList.add('ready-pulse');
@@ -666,12 +773,7 @@ export class GameApp {
         }
       };
 
-      slider.addEventListener('input', () => {
-        sync(slider.value);
-        slider.classList.add('sliding');
-        clearTimeout(this._slideTimer);
-        this._slideTimer = setTimeout(() => slider.classList.remove('sliding'), 120);
-      });
+      slider.addEventListener('input', () => sync(slider.value));
       this.root.querySelector('#btn-slider-dec')?.addEventListener('click', (ev) => {
         this.pulsePress(ev.currentTarget);
         sync(Number(this.sliderValue) - item.step);
@@ -700,7 +802,7 @@ export class GameApp {
       this.root.querySelector('.vessel.mix')?.classList.add('shaking');
       this.splashVessel('.vessel.mix');
       const r = e.shakeOnce();
-      this.applyResult(r, { delayMs: prefersReducedMotion() ? 0 : 360 }).finally(() => {
+      this.applyResult(r, { delayMs: prefersReducedMotion() ? 0 : 520 }).finally(() => {
         this.shakeAnimating = false;
       });
     });
@@ -752,7 +854,7 @@ export class GameApp {
         toast.className = `toast ${result.tone} pop`;
         toast.textContent = result.message;
       }
-      this.root.querySelector('.bench')?.classList.add('error-flash');
+      this.root.querySelector('.order-rail')?.classList.add('error-flash');
       this.root.querySelector('.vessel.mix')?.classList.add('reject');
       this.engine.lastMessage = result.message;
       this.engine.lastTone = result.tone;

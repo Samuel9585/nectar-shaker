@@ -277,10 +277,8 @@ export class DrinkGameEngine {
     if (step.expected.type !== 'shake' || action.type !== 'shake') {
       return this._fail('本关不需要摇雪克', 'error');
     }
-    this.shakeCount += 1;
-    if (this.shakeCount < action.count) {
-      return this._ok(`摇雪克 ${this.shakeCount}/${action.count}`, 'success', 'shake');
-    }
+    // 门店实训：点一下雪克 = 摇满规定次数（默认 20 下）
+    this.shakeCount = action.count;
     return this._advance(`摇雪克完成 ${action.count} 下，可以倒杯`, 'success', 'shake');
   }
 
