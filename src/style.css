@@ -1157,7 +1157,7 @@ body:has(.shell.home),
   animation: ice-sparkle 1.6s ease infinite;
 }
 
-/* 雪克杯层多时压缩，避免盖住液位线。出品杯另见下方，全部收在杯身内。 */
+/* 层多时压缩，避免盖住液位线；出品杯与雪克杯共用这些层高规则。 */
 .fill[data-count='4'],
 .fill[data-count='5'] {
   gap: 1px;
@@ -2445,47 +2445,17 @@ body:has(.shell.store),
 .rail-vessels .vessel.serve .fill-stage {
   left: 34%;
   right: 34%;
-  top: 26%;
+  /* 与雪克杯叠层区高度接近，单层 max-height:30% 时块高一致 */
+  top: 32%;
   bottom: 17%;
   overflow: hidden;
 }
 
 .vessel.serve .fill {
   overflow: hidden;
-  gap: 1px;
 }
 
-.vessel.serve .layer,
-.rail-vessels .vessel.serve .fill[data-count] .layer {
-  flex: 1 1 0;
-  height: auto;
-  min-height: 0;
-  max-height: 34%;
-  padding: 1px 3px;
-  font-size: 0.6rem;
-  line-height: 1.1;
-  border-radius: 6px;
-}
-
-.vessel.serve .fill[data-count='6'] .layer,
-.vessel.serve .fill[data-count='7'] .layer,
-.vessel.serve .fill[data-count='8'] .layer,
-.vessel.serve .fill[data-count='9'] .layer,
-.vessel.serve .fill[data-count='10'] .layer,
-.vessel.serve .fill[data-count='11'] .layer,
-.vessel.serve .fill[data-count='12'] .layer,
-.rail-vessels .vessel.serve .fill[data-count='6'] .layer,
-.rail-vessels .vessel.serve .fill[data-count='7'] .layer,
-.rail-vessels .vessel.serve .fill[data-count='8'] .layer,
-.rail-vessels .vessel.serve .fill[data-count='9'] .layer,
-.rail-vessels .vessel.serve .fill[data-count='10'] .layer,
-.rail-vessels .vessel.serve .fill[data-count='11'] .layer,
-.rail-vessels .vessel.serve .fill[data-count='12'] .layer {
-  max-height: none;
-  font-size: 0.52rem;
-  line-height: 1;
-  padding: 0 2px;
-}
+/* 出品杯小料层高与雪克杯共用 .layer / data-count 规则，不再单独加高 */
 
 .rail-controls {
   display: flex;
