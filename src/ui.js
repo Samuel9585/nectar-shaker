@@ -501,6 +501,11 @@ export class GameApp {
         return `<div class="layer" style="--c:${MAT_COLORS[x.materialId]};--i:${i}">${label}</div>`;
       })
       .join('');
+    const serveFillHtml = `${baseLayers}${e.poured ? mixLayers : ''}`;
+    const mixIceHtml = e.iceFilled && !e.poured ? `<div class="ice">❄ ${v.fillLineCc}</div>` : '';
+    const mixFillHtml = `${!e.poured ? mixLayers : ''}${mixIceHtml}`;
+    const serveFillCount = e.baseAdded.length + (e.poured ? e.mixAdded.length : 0);
+    const mixFillCount = (!e.poured ? e.mixAdded.length : 0) + (e.iceFilled && !e.poured ? 1 : 0);
 
     const stepHint = this.describeExpected(step, mats);
     const guide =
@@ -565,7 +570,7 @@ export class GameApp {
                     width: 140,
                     height: 180,
                   })}
-                  <div class="fill-stage"><div class="fill">${baseLayers}${e.poured ? mixLayers : ''}</div></div>
+                  <div class="fill-stage"><div class="fill" data-count="${serveFillCount}">${serveFillHtml}</div></div>
                   <div class="splash" aria-hidden="true"></div>
                 </div>
               </div>
@@ -580,7 +585,7 @@ export class GameApp {
                     height: 180,
                   })}
                   <div class="fill-stage">
-                    <div class="fill">${!e.poured ? mixLayers : ''}${e.iceFilled && !e.poured ? `<div class="ice">❄ ${v.fillLineCc}</div>` : ''}</div>
+                    <div class="fill" data-count="${mixFillCount}">${mixFillHtml}</div>
                     <div class="fill-line" data-cc="${v.fillLineCc}"></div>
                   </div>
                   <div class="pour-stream" aria-hidden="true"></div>

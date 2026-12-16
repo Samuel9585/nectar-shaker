@@ -1074,6 +1074,7 @@ body:has(.shell.home),
   bottom: 14%;
   z-index: 1;
   pointer-events: none;
+  overflow: hidden;
 }
 
 .shaker-visual .fill-stage {
@@ -1089,34 +1090,105 @@ body:has(.shell.home),
   left: 0;
   right: 0;
   bottom: 0;
+  top: 0;
+  height: 100%;
+  max-height: 100%;
   display: flex;
   flex-direction: column-reverse;
-  gap: 3px;
-  min-height: 18%;
-  max-height: 100%;
+  justify-content: flex-start;
+  align-items: stretch;
+  gap: 2px;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
 .layer {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 30%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background: color-mix(in srgb, var(--c) 78%, transparent);
   color: #1c180f;
   font-size: 0.68rem;
-  padding: 4px 6px;
+  line-height: 1.15;
+  padding: 3px 5px;
   border-radius: 6px;
   backdrop-filter: blur(1px);
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   animation: layer-in 0.38s ease both;
   animation-delay: calc(var(--i, 0) * 0.04s);
 }
 
 .ice {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 30%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background: rgba(223, 246, 255, 0.88);
   color: #2a5b6c;
   border-radius: 8px;
-  padding: 6px;
-  font-size: 0.75rem;
+  padding: 4px 5px;
+  font-size: 0.72rem;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
   animation: ice-sparkle 1.6s ease infinite;
+}
+
+/* 层多时压缩字号与间距，避免冒出杯口 */
+.fill[data-count='4'],
+.fill[data-count='5'] {
+  gap: 1px;
+}
+
+.fill[data-count='4'] .layer,
+.fill[data-count='4'] .ice,
+.fill[data-count='5'] .layer,
+.fill[data-count='5'] .ice {
+  max-height: 24%;
+  padding: 2px 4px;
+  font-size: 0.58rem;
+  border-radius: 4px;
+}
+
+.fill[data-count='6'],
+.fill[data-count='7'],
+.fill[data-count='8'],
+.fill[data-count='9'],
+.fill[data-count='10'],
+.fill[data-count='11'],
+.fill[data-count='12'] {
+  gap: 1px;
+}
+
+.fill[data-count='6'] .layer,
+.fill[data-count='6'] .ice,
+.fill[data-count='7'] .layer,
+.fill[data-count='7'] .ice,
+.fill[data-count='8'] .layer,
+.fill[data-count='8'] .ice,
+.fill[data-count='9'] .layer,
+.fill[data-count='9'] .ice,
+.fill[data-count='10'] .layer,
+.fill[data-count='10'] .ice,
+.fill[data-count='11'] .layer,
+.fill[data-count='11'] .ice,
+.fill[data-count='12'] .layer,
+.fill[data-count='12'] .ice {
+  max-height: none;
+  padding: 1px 3px;
+  font-size: 0.5rem;
+  border-radius: 3px;
 }
 
 .splash {
@@ -1255,7 +1327,7 @@ body:has(.shell.home),
 
 .modal-card {
   width: min(420px, calc(100% - 8px));
-  max-height: min(92dvh, 920px);
+  max-height: min(90dvh, 920px);
   overflow: auto;
   background: var(--panel);
   border-radius: 22px;
@@ -1264,14 +1336,17 @@ body:has(.shell.home),
   box-shadow: var(--shadow);
   animation: rise 0.35s ease;
   margin: auto;
+  box-sizing: border-box;
 }
 
 .finish-art {
-  margin: 18px auto;
-  width: 180px;
-  height: 180px;
+  margin: clamp(8px, 2.2dvh, 18px) auto;
+  width: min(180px, 42vw, 26dvh);
+  height: min(180px, 42vw, 26dvh);
+  max-width: 100%;
   border-radius: 18px;
   overflow: hidden;
+  flex: 0 1 auto;
   background:
     radial-gradient(circle at 50% 20%, rgba(255, 255, 255, 0.7), transparent 45%),
     linear-gradient(180deg, color-mix(in srgb, var(--accent) 40%, white), var(--accent));
@@ -1288,12 +1363,25 @@ body:has(.shell.home),
 
 .finish-name {
   font-family: var(--font-display);
-  font-size: 1.15rem;
+  font-size: clamp(0.95rem, 2.4dvh, 1.15rem);
+  margin: 0;
 }
 
 .modal-card.celebrate {
   position: relative;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(4px, 1dvh, 10px);
+  padding: clamp(14px, 2.8dvh, 24px) clamp(14px, 3.5vw, 20px);
+  max-height: min(88dvh, 920px);
+}
+
+.modal-card.celebrate h2 {
+  font-size: clamp(1.25rem, 3.6dvh, 1.75rem);
+  line-height: 1.2;
 }
 
 .confetti {
@@ -1317,7 +1405,9 @@ body:has(.shell.home),
   display: flex;
   justify-content: center;
   gap: 10px;
-  margin-top: 18px;
+  margin-top: clamp(8px, 2dvh, 18px);
+  width: 100%;
+  flex-shrink: 0;
 }
 
 .modal-card .btn.ghost {
@@ -1832,9 +1922,14 @@ body:has(.shell.home),
     padding: 20px 16px 18px;
   }
 
+  .modal-card.celebrate {
+    padding: clamp(12px, 2.4dvh, 18px) 14px clamp(12px, 2dvh, 16px);
+    max-height: min(86dvh, 920px);
+  }
+
   .finish-art {
-    width: min(160px, 56vw);
-    height: min(160px, 56vw);
+    width: min(140px, 38vw, 22dvh);
+    height: min(140px, 38vw, 22dvh);
   }
 
   .modal-actions {
@@ -1843,6 +1938,39 @@ body:has(.shell.home),
 
   .modal-actions .btn {
     width: 100%;
+    min-height: 44px;
+  }
+}
+
+@media (max-height: 640px) {
+  .modal {
+    padding: max(8px, env(safe-area-inset-top)) 10px max(8px, env(safe-area-inset-bottom));
+    align-items: center;
+  }
+
+  .modal-card.celebrate {
+    max-height: min(94dvh, 920px);
+    padding: 12px 12px 10px;
+    border-radius: 16px;
+  }
+
+  .finish-art {
+    width: min(100px, 28vw, 18dvh);
+    height: min(100px, 28vw, 18dvh);
+    margin: 6px auto;
+    border-radius: 12px;
+  }
+
+  .modal-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+
+  .modal-actions .btn {
+    flex: 1 1 calc(50% - 6px);
+    width: auto;
+    min-height: 40px;
   }
 }
 
@@ -2142,11 +2270,38 @@ body:has(.shell.store),
   bottom: 9%;
 }
 
-.rail-vessels .layer {
-  font-size: 0.78rem;
+.rail-vessels .layer,
+.rail-vessels .ice {
+  font-size: 0.72rem;
   font-weight: 700;
-  line-height: 1.25;
-  padding: 5px 6px;
+  line-height: 1.15;
+  padding: 4px 5px;
+}
+
+.rail-vessels .fill[data-count='4'] .layer,
+.rail-vessels .fill[data-count='4'] .ice,
+.rail-vessels .fill[data-count='5'] .layer,
+.rail-vessels .fill[data-count='5'] .ice {
+  font-size: 0.58rem;
+  padding: 2px 4px;
+}
+
+.rail-vessels .fill[data-count='6'] .layer,
+.rail-vessels .fill[data-count='6'] .ice,
+.rail-vessels .fill[data-count='7'] .layer,
+.rail-vessels .fill[data-count='7'] .ice,
+.rail-vessels .fill[data-count='8'] .layer,
+.rail-vessels .fill[data-count='8'] .ice,
+.rail-vessels .fill[data-count='9'] .layer,
+.rail-vessels .fill[data-count='9'] .ice,
+.rail-vessels .fill[data-count='10'] .layer,
+.rail-vessels .fill[data-count='10'] .ice,
+.rail-vessels .fill[data-count='11'] .layer,
+.rail-vessels .fill[data-count='11'] .ice,
+.rail-vessels .fill[data-count='12'] .layer,
+.rail-vessels .fill[data-count='12'] .ice {
+  font-size: 0.48rem;
+  padding: 1px 3px;
 }
 
 .rail-controls {
