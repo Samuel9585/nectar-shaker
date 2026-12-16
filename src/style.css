@@ -119,6 +119,18 @@ body.modal-open {
   z-index: 32;
 }
 
+.drop-bit {
+  position: fixed;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--c) 86%, white);
+  box-shadow: 0 2px 6px rgba(28, 42, 36, 0.35);
+  animation: drop-bit 0.42s ease-in forwards;
+  z-index: 33;
+}
+
 html:has(.shell.home),
 body:has(.shell.home),
 #app:has(.shell.home) {
@@ -1145,7 +1157,7 @@ body:has(.shell.home),
   animation: ice-sparkle 1.6s ease infinite;
 }
 
-/* 雪克杯层多时压缩，避免盖住液位线。出品杯另见下方，允许从杯口冒出。 */
+/* 雪克杯层多时压缩，避免盖住液位线。出品杯另见下方，全部收在杯身内。 */
 .fill[data-count='4'],
 .fill[data-count='5'] {
   gap: 1px;
@@ -1416,14 +1428,35 @@ body:has(.shell.home),
 }
 
 .modal-card.dose {
-  width: min(460px, calc(100% - 8px));
+  width: min(320px, calc(100% - 24px));
+  padding: 12px 14px 10px;
+  border-radius: 16px;
+  text-align: left;
+}
+
+.dose-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.dose-head-text {
+  min-width: 0;
+  text-align: left;
+}
+
+.modal-card.dose h2 {
+  font-size: 1.05rem;
+  line-height: 1.25;
 }
 
 .dose-photo {
-  width: 96px;
-  height: 96px;
-  margin: 0 auto 8px;
-  border-radius: 18px;
+  width: 52px;
+  height: 52px;
+  margin: 0;
+  flex: 0 0 auto;
+  border-radius: 12px;
   overflow: hidden;
 }
 
@@ -1435,39 +1468,70 @@ body:has(.shell.home),
 }
 
 .dose-sub {
-  margin: 0 0 14px;
+  margin: 2px 0 0;
   color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
 }
 
 .dose-stepper {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 8px;
 }
 
 .dose-amount {
-  min-width: 7.5rem;
-  font-size: 1.8rem;
+  min-width: 5.2rem;
+  font-size: 1.25rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 .dose-error {
-  min-height: 1.4em;
-  margin: 8px 0 0;
+  min-height: 1.15em;
+  margin: 4px 0 0;
   color: #8a2b22;
   font-weight: 600;
+  font-size: 0.78rem;
+  text-align: center;
 }
 
 .modal-card.dose .slider-readout {
   justify-content: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.modal-card.dose .slider-readout .cur-val {
+  font-size: 1.2rem;
+}
+
+.modal-card.dose .slider-row {
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.modal-card.dose .modal-actions {
+  flex-direction: row;
+  margin-top: 8px;
+  gap: 8px;
+}
+
+.modal-card.dose .modal-actions .btn {
+  width: auto;
+  flex: 1 1 0;
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 0.88rem;
 }
 
 .modal-card.dose .btn.tiny {
-  min-width: 44px;
-  min-height: 44px;
-  font-size: 1.2rem;
+  min-width: 34px;
+  min-height: 34px;
+  font-size: 1.05rem;
+  padding: 0;
 }
 
 @keyframes rise {
@@ -1571,6 +1635,13 @@ body:has(.shell.home),
 @keyframes spark-out {
   to {
     transform: translate(var(--x), var(--y)) scale(0.2);
+    opacity: 0;
+  }
+}
+
+@keyframes drop-bit {
+  to {
+    transform: translate(var(--dx), 46px) scale(0.6);
     opacity: 0;
   }
 }
@@ -1806,7 +1877,8 @@ body:has(.shell.home),
   }
 
   .fly-chip,
-  .spark {
+  .spark,
+  .drop-bit {
     display: none !important;
   }
 }
@@ -2359,7 +2431,7 @@ body:has(.shell.store),
   padding: 1px 3px;
 }
 
-/* 出品杯照片与叠层共用同一比例，百分比才能对准杯口和杯壁 */
+/* 出品杯照片与叠层共用同一比例，层都落在杯口以下、杯壁以内 */
 .vessel.serve .cup-visual,
 .rail-vessels .vessel.serve .cup-visual {
   width: min(100%, 158px);
@@ -2369,105 +2441,50 @@ body:has(.shell.store),
   margin-inline: auto;
 }
 
-/* 叠层区：顶边略高于杯口，底边落在杯底。一两份小料堆在杯底；
-   第二份顶到杯口并冒出，三份及以上压进杯身、只留最上一层探出杯口。 */
 .vessel.serve .fill-stage,
 .rail-vessels .vessel.serve .fill-stage {
   left: 34%;
   right: 34%;
-  top: 16%;
-  bottom: 16%;
-  overflow: visible;
+  top: 26%;
+  bottom: 17%;
+  overflow: hidden;
 }
 
 .vessel.serve .fill {
-  overflow: visible;
+  overflow: hidden;
   gap: 1px;
 }
 
 .vessel.serve .layer,
 .rail-vessels .vessel.serve .fill[data-count] .layer {
-  position: relative;
-  flex: 0 0 72px;
-  height: 72px;
-  min-height: 0;
-  max-height: 72px;
-  padding: 2px 3px;
-  font-size: 0.62rem;
-  border-radius: 8px;
-  animation-name: serve-drop;
-}
-
-.vessel.serve .fill[data-count='1'] .layer,
-.rail-vessels .vessel.serve .fill[data-count='1'] .layer {
-  flex-basis: 64px;
-  height: 64px;
-  max-height: 64px;
-}
-
-.rail-vessels .vessel.serve .fill.mounding .layer,
-.vessel.serve .fill.mounding .layer {
   flex: 1 1 0;
   height: auto;
   min-height: 0;
+  max-height: 34%;
+  padding: 1px 3px;
+  font-size: 0.6rem;
+  line-height: 1.1;
+  border-radius: 6px;
+}
+
+.vessel.serve .fill[data-count='6'] .layer,
+.vessel.serve .fill[data-count='7'] .layer,
+.vessel.serve .fill[data-count='8'] .layer,
+.vessel.serve .fill[data-count='9'] .layer,
+.vessel.serve .fill[data-count='10'] .layer,
+.vessel.serve .fill[data-count='11'] .layer,
+.vessel.serve .fill[data-count='12'] .layer,
+.rail-vessels .vessel.serve .fill[data-count='6'] .layer,
+.rail-vessels .vessel.serve .fill[data-count='7'] .layer,
+.rail-vessels .vessel.serve .fill[data-count='8'] .layer,
+.rail-vessels .vessel.serve .fill[data-count='9'] .layer,
+.rail-vessels .vessel.serve .fill[data-count='10'] .layer,
+.rail-vessels .vessel.serve .fill[data-count='11'] .layer,
+.rail-vessels .vessel.serve .fill[data-count='12'] .layer {
   max-height: none;
-  font-size: 0.58rem;
-}
-
-.vessel.serve .layer.crest {
-  border-radius: 16px 16px 8px 8px;
-  z-index: 3;
-  overflow: visible;
-}
-
-.vessel.serve .fill[data-count='2'] .layer.crest,
-.vessel.serve .fill.mounding .layer.crest {
-  margin-top: -12px;
-}
-
-.vessel.serve .fill.mounding .layer.crest {
-  flex: 0 0 36px;
-  height: 36px;
-  min-height: 36px;
-  max-height: 36px;
-}
-
-.vessel.serve .fill[data-count='2'] .layer.crest::before,
-.vessel.serve .fill[data-count='2'] .layer.crest::after,
-.vessel.serve .fill.mounding .layer.crest::before,
-.vessel.serve .fill.mounding .layer.crest::after {
-  content: '';
-  position: absolute;
-  top: -9px;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--c) 88%, white);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
-}
-
-.vessel.serve .fill[data-count='2'] .layer.crest::before,
-.vessel.serve .fill.mounding .layer.crest::before {
-  left: 16%;
-}
-
-.vessel.serve .fill[data-count='2'] .layer.crest::after,
-.vessel.serve .fill.mounding .layer.crest::after {
-  right: 14%;
-  top: -13px;
-  width: 10px;
-  height: 10px;
-}
-
-@keyframes serve-drop {
-  from {
-    opacity: 0;
-    transform: translateY(-36px) scale(0.94);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+  font-size: 0.52rem;
+  line-height: 1;
+  padding: 0 2px;
 }
 
 .rail-controls {

@@ -489,17 +489,15 @@ export class GameApp {
           </button>`;
       })
       .join('');
-    const layerMarkup = (x, i, { crest = false } = {}) => {
+    const layerMarkup = (x, i) => {
       const label =
         x.interaction === 'slider'
           ? `${shownName(x.materialId, mats[x.materialId]?.name)} ${x.amount}${x.unit || ''}`
           : shownName(x.materialId, mats[x.materialId]?.name);
-      return `<div class="layer${crest ? ' crest' : ''}" style="--c:${MAT_COLORS[x.materialId]};--i:${i}">${label}</div>`;
+      return `<div class="layer" style="--c:${MAT_COLORS[x.materialId]};--i:${i}">${label}</div>`;
     };
     const serveItems = [...e.baseAdded, ...(e.poured ? e.mixAdded : [])];
-    const serveFillHtml = serveItems
-      .map((x, i) => layerMarkup(x, i, { crest: i === serveItems.length - 1 }))
-      .join('');
+    const serveFillHtml = serveItems.map((x, i) => layerMarkup(x, i)).join('');
     const mixLayers = e.mixAdded.map((x, i) => layerMarkup(x, i)).join('');
     const mixIceHtml = e.iceFilled && !e.poured ? `<div class="ice">❄ ${v.fillLineCc}cc</div>` : '';
     const mixFillHtml = `${!e.poured ? mixLayers : ''}${mixIceHtml}`;
@@ -569,7 +567,7 @@ export class GameApp {
                     width: 140,
                     height: 180,
                   })}
-                  <div class="fill-stage"><div class="fill${serveItems.length >= 3 ? ' mounding' : ''}" data-count="${serveFillCount}">${serveFillHtml}</div></div>
+                  <div class="fill-stage"><div class="fill" data-count="${serveFillCount}">${serveFillHtml}</div></div>
                   <div class="splash" aria-hidden="true"></div>
                 </div>
               </div>
@@ -692,6 +690,7 @@ export class GameApp {
     const tool = toolFor(matId);
     const a = fromEl.getBoundingClientRect();
     const b = target.getBoundingClientRect();
+    const landY = toMixer ? 0.55 : 0.3;
 
     const scoop = document.createElement('div');
     scoop.className = `scoop-actor tool-${tool.id}`;
@@ -706,7 +705,7 @@ export class GameApp {
 
     fromEl.classList.add('scooping');
     const dx = b.left + b.width / 2 - (a.left + a.width / 2);
-    const dy = b.top + b.height * 0.55 - (a.top + a.height / 2);
+    const dy = b.top + b.height * landY - (a.top + a.height / 2);
 
     requestAnimationFrame(() => {
       scoop.style.transform = `translate(${dx}px, ${dy}px) rotate(-18deg) scale(0.85)`;
@@ -718,11 +717,32 @@ export class GameApp {
         scoop.remove();
         fromEl.classList.remove('scooping');
         target.classList.add('catch');
-        this.burstAt(b.left + b.width / 2, b.top + b.height * 0.55, MAT_COLORS[matId] || '#e2a35a');
+        const color = MAT_COLORS[matId] || '#e2a35a';
+        const landX = b.left + b.width / 2;
+        const landTop = b.top + b.height * landY;
+        this.burstAt(landX, landTop, color);
+        this.dropBits(landX, landTop, color);
         setTimeout(() => target.classList.remove('catch'), 380);
         resolve();
       }, 520);
     });
+  }
+
+  dropBits(x, y, color) {
+    if (prefersReducedMotion()) return;
+    const layer = this.root.querySelector('#fx-layer');
+    if (!layer) return;
+    for (let i = 0; i < 5; i += 1) {
+      const bit = document.createElement('span');
+      bit.className = 'drop-bit';
+      bit.style.left = `${x + (i - 2) * 8}px`;
+      bit.style.top = `${y - 6}px`;
+      bit.style.setProperty('--c', color);
+      bit.style.setProperty('--dx', `${(i - 2) * 5}px`);
+      bit.style.animationDelay = `${i * 0.035}s`;
+      layer.appendChild(bit);
+      setTimeout(() => bit.remove(), 480);
+    }
   }
 
   splashVessel(selector = '.vessel.mix') {
@@ -1033,9 +1053,13 @@ export class GameApp {
   doseShell(title, sub, body, photoHtml = '') {
     return `<div class="modal show" id="dose-modal" role="dialog" aria-modal="true" aria-labelledby="dose-title">
       <div class="modal-card dose">
-        ${photoHtml}
-        <h2 id="dose-title">${title}</h2>
-        <p class="dose-sub">${sub}</p>
+        <div class="dose-head">
+          ${photoHtml}
+          <div class="dose-head-text">
+            <h2 id="dose-title">${title}</h2>
+            <p class="dose-sub">${sub}</p>
+          </div>
+        </div>
         ${body}
       </div>
     </div>`;
@@ -1301,6 +1325,7 @@ export class GameApp {
       this._fxBusy = true;
       await this.flyChipToVessel(opts.fromEl, opts.matId, opts.toMixer !== false);
       this.splashVessel(opts.toMixer === false ? '.vessel.serve' : '.vessel.mix');
+      await new Promise((r) => setTimeout(r, 420));
       this._fxBusy = false;
     }
 
