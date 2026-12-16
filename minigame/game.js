@@ -11,6 +11,7 @@ import {
   isSliderOnTarget,
   snapSliderValue,
 } from './js/engine.js';
+import { playFeedback, unlockAudio } from './js/audio.js';
 
 const canvas = wx.createCanvas();
 const ctx = canvas.getContext('2d');
@@ -114,13 +115,21 @@ const state = {
   blendProgress: 0,
   blendTimer: null,
   shakeUntil: 0,
+  pouring: false,
+  pourUntil: 0,
+  splashUntil: 0,
+  layerPopUntil: 0,
+  layerPopCount: 0,
+  fx: [],
+  binPos: {},
+  vessels: { serve: null, mix: null },
 };
 
 let gesture = null;
-let shakeQueued = false;
 let rendering = false;
 let renderQueued = false;
 let inertiaRaf = null;
+let animRaf = null;
 
 function measure() {
   const info = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync();
@@ -338,22 +347,58 @@ function paintButton(x, y, w, h, label, fill, color, onTap, scroll = false) {
 }
 
 function requestFrame(fn) {
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fn);
-  else setTimeout(fn, 32);
+  if (typeof requestAnimationFrame === 'function') return requestAnimationFrame(fn);
+  return setTimeout(fn, 16);
 }
 
-function queueShake() {
-  if (shakeQueued || Date.now() >= state.shakeUntil) return;
-  shakeQueued = true;
-  requestFrame(() => {
-    shakeQueued = false;
-    if (Date.now() < state.shakeUntil) render();
-  });
+function needsAnim() {
+  const now = Date.now();
+  return (
+    now < state.shakeUntil
+    || now < state.pourUntil
+    || now < state.splashUntil
+    || now < state.layerPopUntil
+    || state.blending
+    || state.pouring
+    || state.fx.length > 0
+  );
 }
 
-function kickShake() {
-  state.shakeUntil = Date.now() + 520;
-  queueShake();
+function pruneFx(now = Date.now()) {
+  state.fx = state.fx.filter((item) => now - item.t0 < item.dur);
+}
+
+function ensureAnimLoop() {
+  if (animRaf != null) return;
+  const tick = () => {
+    animRaf = null;
+    pruneFx();
+    if (state.pouring && Date.now() >= state.pourUntil) state.pouring = false;
+    if (!needsAnim()) {
+      render();
+      return;
+    }
+    render();
+    animRaf = requestFrame(tick);
+  };
+  animRaf = requestFrame(tick);
+}
+
+function kickShake(ms = 560) {
+  state.shakeUntil = Date.now() + ms;
+  state.splashUntil = Date.now() + 420;
+  ensureAnimLoop();
+}
+
+function kickSplash(ms = 420) {
+  state.splashUntil = Date.now() + ms;
+  ensureAnimLoop();
+}
+
+function bumpLayerPop(count) {
+  state.layerPopCount = count;
+  state.layerPopUntil = Date.now() + 420;
+  ensureAnimLoop();
 }
 
 function leaveBlend() {
@@ -370,8 +415,12 @@ function beginBlend() {
   if (!engine || state.blending || engine.blendDone) return;
   if (engine.currentStep.expected.type !== 'blend') return;
   leaveBlend();
+  unlockAudio();
+  playFeedback('blend');
   state.blending = true;
   state.blendProgress = 0;
+  kickSplash();
+  ensureAnimLoop();
   state.blendTimer = setInterval(() => {
     const current = state.engine;
     if (!current || current.currentStep.expected.type !== 'blend') {
@@ -380,12 +429,74 @@ function beginBlend() {
       return;
     }
     state.blendProgress += 8;
+    if (state.blendProgress % 24 === 0) kickSplash(280);
     if (state.blendProgress >= 100) {
       leaveBlend();
       apply(current.startBlend());
+    } else {
+      ensureAnimLoop();
     }
-    render();
   }, 60);
+}
+
+function spawnSparks(x, y, color) {
+  const now = Date.now();
+  for (let i = 0; i < 8; i += 1) {
+    const ang = (Math.PI * 2 * i) / 8;
+    const dist = 18 + Math.random() * 22;
+    state.fx.push({
+      type: 'spark',
+      x,
+      y,
+      dx: Math.cos(ang) * dist,
+      dy: Math.sin(ang) * dist,
+      color,
+      t0: now,
+      dur: 420,
+    });
+  }
+  ensureAnimLoop();
+}
+
+function spawnFly(matId, toMixer) {
+  const from = state.binPos[matId];
+  const target = toMixer ? state.vessels.mix : state.vessels.serve;
+  if (!from || !target?.body) {
+    spawnSparks(
+      target?.body ? target.body.x + target.body.w / 2 : view.width * 0.25,
+      target?.body ? target.body.y + target.body.h * 0.55 : view.height * 0.4,
+      MAT_COLORS[matId] || '#e2a35a',
+    );
+    return;
+  }
+  const now = Date.now();
+  state.fx.push({
+    type: 'fly',
+    matId,
+    x0: from.x + from.w / 2,
+    y0: from.y + from.h / 2,
+    x1: target.body.x + target.body.w / 2,
+    y1: target.body.y + target.body.h * (toMixer ? 0.55 : 0.35),
+    color: MAT_COLORS[matId] || CUP_COLORS[matId] || '#e2a35a',
+    t0: now,
+    dur: 420,
+  });
+  ensureAnimLoop();
+}
+
+function beginPour() {
+  const engine = state.engine;
+  if (!engine || state.pouring || !engine.canPour()) return;
+  unlockAudio();
+  playFeedback('ok');
+  state.pouring = true;
+  state.pourUntil = Date.now() + 620;
+  kickSplash(620);
+  ensureAnimLoop();
+  setTimeout(() => {
+    state.pouring = false;
+    apply(engine.pour());
+  }, 620);
 }
 
 function closeDose() {
@@ -405,15 +516,25 @@ function goHome() {
   state.shakeUntil = 0;
 }
 
+function clearFxState() {
+  state.fx = [];
+  state.shakeUntil = 0;
+  state.pourUntil = 0;
+  state.splashUntil = 0;
+  state.layerPopUntil = 0;
+  state.layerPopCount = 0;
+  state.pouring = false;
+}
+
 function startLevel(levelId, size) {
   leaveBlend();
   stopInertia();
+  clearFxState();
   closeDose();
   state.engine = new DrinkGameEngine(config, levelId, size);
   state.screen = 'play';
   state.scroll = 0;
   state.focusToken = '';
-  state.shakeUntil = 0;
   cups.forEach((cup) => preload(`assets/materials/${cup.id}`));
   shelf.forEach((mat) => preload(`assets/materials/${mat.id}`));
 }
@@ -422,19 +543,41 @@ function discardCup() {
   if (!state.engine) return;
   leaveBlend();
   stopInertia();
-  state.engine.discard();
+  clearFxState();
+  apply(state.engine.discard());
   closeDose();
   state.scroll = 0;
   state.focusToken = '';
-  state.shakeUntil = 0;
 }
 
-function apply(result) {
+function apply(result, opts = {}) {
+  unlockAudio();
+  playFeedback(result?.feedbackKey || (result?.ok ? 'ok' : 'error'));
   if (!result?.ok) {
     if (state.dose && result?.message) state.doseError = result.message;
     return result;
   }
   closeDose();
+  if (opts.matId) {
+    const toMixer = opts.toMixer !== false;
+    spawnFly(opts.matId, toMixer);
+    const engine = state.engine;
+    const count = toMixer
+      ? engine.mixAdded.length + (engine.iceFilled ? 1 : 0)
+      : engine.baseAdded.length + (engine.poured ? engine.mixAdded.length : 0);
+    bumpLayerPop(count);
+    kickSplash(360);
+  }
+  if (result.feedbackKey === 'shake') kickShake();
+  if (result.feedbackKey === 'blend') kickSplash(480);
+  if (result.feedbackKey === 'success') {
+    spawnSparks(view.width * 0.5, view.height * 0.35, '#e2a35a');
+    ensureAnimLoop();
+  }
+  if (result.feedbackKey === 'reset') {
+    state.fx = [];
+    state.layerPopUntil = 0;
+  }
   return result;
 }
 
@@ -449,40 +592,57 @@ function onMaterial(id) {
   const engine = state.engine;
   const step = engine.currentStep;
   const item = engine.currentItem;
+  const toMixer = step.expected.target !== '出品杯';
   if (step.expected.type === 'fillIce') {
     if (id !== step.expected.materialId) {
-      engine.lastMessage = '请点选冰块进行定容';
-      engine.lastTone = 'error';
+      apply({
+        ok: false,
+        advanced: false,
+        message: '请点选冰块进行定容',
+        tone: 'error',
+        feedbackKey: 'error',
+      });
       closeDose();
       return;
     }
+    unlockAudio();
+    playFeedback('click');
     openDose({ kind: 'ice', matId: id });
     return;
   }
   if (step.expected.type !== 'addSequence') {
-    engine.lastMessage = '当前步骤请按配方卡操作';
-    engine.lastTone = 'error';
+    apply({
+      ok: false,
+      advanced: false,
+      message: '当前步骤请按配方卡操作',
+      tone: 'error',
+      feedbackKey: 'error',
+    });
     closeDose();
     return;
   }
   if (item?.interaction === 'click') {
     const mat = config.materials.find((entry) => entry.id === id);
     if (!mat || mat.interaction !== 'click') {
-      apply(engine.clickAdd(id, step.expected.target));
+      apply(engine.clickAdd(id, step.expected.target), { matId: id, toMixer });
       return;
     }
+    unlockAudio();
+    playFeedback('click');
     openDose({ kind: 'portion', matId: id, clicks: 1 });
     return;
   }
   if (item?.interaction === 'slider') {
     if (id !== item.materialId) {
-      apply(engine.clickAdd(id, step.expected.target));
+      apply(engine.clickAdd(id, step.expected.target), { matId: id, toMixer });
       return;
     }
+    unlockAudio();
+    playFeedback('click');
     openDose({ kind: 'slider', matId: id });
     return;
   }
-  apply(engine.clickAdd(id, step.expected.target));
+  apply(engine.clickAdd(id, step.expected.target), { matId: id, toMixer });
 }
 
 function matDone(engine, id) {
@@ -698,52 +858,152 @@ function paintCupShape(x, y, w, h, tint) {
   ctx.stroke();
 }
 
-function paintFillLayers(x, y, w, h, rows) {
-  if (!rows.length) return;
-  const usable = Math.max(12, h - 8);
-  const layerH = Math.min(14, usable / Math.max(rows.length, 1));
-  rows.slice(-Math.floor(usable / layerH)).forEach((row, index, list) => {
-    const ly = y + h - 4 - (list.length - index) * layerH;
-    ctx.fillStyle = MAT_COLORS[row.materialId] || CUP_COLORS[row.materialId] || '#e2a35a';
-    roundRect(x + 10, ly, w - 20, layerH - 2, 4);
-    ctx.fill();
-  });
+function layerCaption(engine, row) {
+  if (row.materialId === 'M45') return `冰块 ${engine.variant.fillLineCc}cc`;
+  return layerLabel(row, engine);
 }
 
-function paintVessel(x, y, w, h, label, image, lines, layers = [], tint = 'rgba(188,214,224,0.55)') {
+function paintFillLayers(x, y, w, h, rows, engine, { showLine = false, wobble = 0 } = {}) {
+  const padX = Math.max(8, w * 0.12);
+  const padBottom = 6;
+  const usable = Math.max(16, h - 18);
+  if (!rows.length) {
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    roundRect(x + padX, y + h * 0.62, w - padX * 2, h * 0.28, 6);
+    ctx.fill();
+    return;
+  }
+  const layerH = Math.min(20, Math.max(11, usable / Math.max(rows.length, 1)));
+  const now = Date.now();
+  const pop = now < state.layerPopUntil
+    ? clamp(1 - (state.layerPopUntil - now) / 420, 0, 1)
+    : 1;
+  rows.forEach((row, index) => {
+    const fromBottom = index;
+    const isNewest = index === rows.length - 1 && now < state.layerPopUntil;
+    const grow = isNewest ? (0.35 + 0.65 * pop) : 1;
+    const lh = layerH * grow;
+    const ly = y + h - padBottom - (fromBottom + 1) * layerH + (layerH - lh)
+      + Math.sin(now / 90 + index) * wobble;
+    const color = MAT_COLORS[row.materialId] || CUP_COLORS[row.materialId] || '#e2a35a';
+    ctx.globalAlpha = isNewest ? 0.55 + 0.45 * pop : 0.92;
+    ctx.fillStyle = color;
+    roundRect(x + padX, ly, w - padX * 2, Math.max(4, lh - 2), 5);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    if (lh > 10) {
+      ctx.fillStyle = 'rgba(28,42,36,0.72)';
+      ctx.font = '600 10px sans-serif';
+      ctx.fillText(clipText(layerCaption(engine, row), w - padX * 2 - 8), x + padX + 4, ly + Math.min(lh - 3, 12));
+    }
+  });
+  if (showLine) {
+    const lineY = y + h * 0.28;
+    ctx.strokeStyle = 'rgba(196,71,58,0.75)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x + 4, lineY);
+    ctx.lineTo(x + w - 4, lineY);
+    ctx.stroke();
+    ctx.fillStyle = '#c4473a';
+    ctx.font = '600 10px sans-serif';
+    ctx.fillText(`${engine.variant.fillLineCc}cc`, x + w - 42, lineY - 4);
+  }
+}
+
+function paintSplash(x, y, w, h) {
+  if (Date.now() >= state.splashUntil) return;
+  const t = 1 - (state.splashUntil - Date.now()) / 420;
+  for (let i = 0; i < 6; i += 1) {
+    const ang = -Math.PI / 2 + (i - 2.5) * 0.28;
+    const dist = 8 + t * 18;
+    ctx.beginPath();
+    ctx.fillStyle = `rgba(255,255,255,${0.55 * (1 - t)})`;
+    ctx.arc(
+      x + w / 2 + Math.cos(ang) * dist,
+      y + h * 0.42 + Math.sin(ang) * dist * 0.6,
+      2 + (1 - t) * 2,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+  }
+}
+
+function paintVessel(key, x, y, w, h, label, image, lines, layers = [], tint = 'rgba(188,214,224,0.55)', opts = {}) {
+  const shake = key === 'mix' && Date.now() < state.shakeUntil
+    ? Math.sin(Date.now() / 35) * 5
+    : 0;
+  const blendJitter = key === 'mix' && state.blending
+    ? Math.sin(Date.now() / 28) * 3
+    : 0;
+  const pourTilt = key === 'mix' && state.pouring ? -10 : 0;
+  const drawX = x + shake + blendJitter;
   ctx.fillStyle = 'rgba(255,252,247,0.96)';
-  roundRect(x, y, w, h, 12);
+  roundRect(drawX, y, w, h, 12);
   ctx.fill();
   ctx.fillStyle = '#8a5a28';
   ctx.font = '600 12px sans-serif';
-  ctx.fillText(clipText(label, w - 16), x + 8, y + 15);
-  const textLines = lines.slice(h < 100 ? -1 : -2);
-  const textH = textLines.length * 13 + 4;
-  const bodyTop = y + 20;
-  const bodyH = Math.max(28, h - 24 - textH);
-  const imgW = Math.min(w - 16, bodyH);
-  const imgX = x + (w - imgW) / 2;
+  ctx.fillText(clipText(label, w - 16), drawX + 8, y + 15);
+  const bodyTop = y + 18;
+  const bodyH = Math.max(36, h - 28);
+  const imgW = Math.min(w - 14, bodyH);
+  const imgX = drawX + (w - imgW) / 2;
+  ctx.save();
+  if (pourTilt) {
+    ctx.translate(imgX + imgW / 2, bodyTop + bodyH / 2);
+    ctx.rotate((pourTilt * Math.PI) / 180);
+    ctx.translate(-(imgX + imgW / 2), -(bodyTop + bodyH / 2));
+  }
   paintCupShape(imgX, bodyTop, imgW, bodyH, tint);
   picture(image, imgX, bodyTop, imgW, bodyH, 8);
-  paintFillLayers(imgX, bodyTop, imgW, bodyH, layers);
-  ctx.fillStyle = '#1c2a24';
-  ctx.font = '400 11px sans-serif';
-  textLines.forEach((line, index) => {
-    ctx.fillText(clipText(line, w - 12), x + 6, y + h - 5 - (textLines.length - 1 - index) * 13);
+  paintFillLayers(imgX, bodyTop, imgW, bodyH, layers, state.engine, {
+    showLine: opts.showLine,
+    wobble: state.blending || Date.now() < state.shakeUntil ? 1.2 : 0,
   });
+  paintSplash(imgX, bodyTop, imgW, bodyH);
+  ctx.restore();
+  if (state.pouring && key === 'mix') {
+    const serve = state.vessels.serve?.body;
+    if (serve) {
+      const sx = imgX + imgW * 0.72;
+      const sy = bodyTop + bodyH * 0.2;
+      const ex = serve.x + serve.w * 0.5;
+      const ey = serve.y + serve.h * 0.2;
+      ctx.strokeStyle = 'rgba(226,163,90,0.75)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo((sx + ex) / 2, Math.min(sy, ey) - 18, ex, ey);
+      ctx.stroke();
+    }
+  }
+  state.vessels[key] = {
+    x: drawX,
+    y,
+    w,
+    h,
+    body: { x: imgX, y: bodyTop, w: imgW, h: bodyH },
+  };
+  if (lines?.length) {
+    ctx.fillStyle = '#5d6f66';
+    ctx.font = '400 10px sans-serif';
+    ctx.fillText(clipText(lines[lines.length - 1], w - 12), drawX + 6, y + h - 6);
+  }
 }
 
 function paintAction(engine, x, y, w, h) {
   const expected = engine.currentStep.expected;
   if (expected.type === 'addSequence' && expected.requireStir && engine.sequenceDone && !engine.stirDone) {
-    paintButton(x, y, w, h, '搅拌均匀', '#1a2e28', '#fff8ee', () => apply(engine.stir()));
+    paintButton(x, y, w, h, '搅拌均匀', '#1a2e28', '#fff8ee', () => {
+      kickSplash(520);
+      apply(engine.stir());
+    });
     return;
   }
   if (expected.type === 'shake') {
     paintButton(x, y, w, h, `摇一下 · 记满${engine.variant.action.count}下`, '#1a2e28', '#fff8ee', () => {
-      const result = engine.shakeOnce();
-      apply(result);
-      if (result.ok) kickShake();
+      apply(engine.shakeOnce());
     });
     return;
   }
@@ -766,16 +1026,16 @@ function paintAction(engine, x, y, w, h) {
     return;
   }
   if (expected.type === 'pour') {
-    const ready = engine.canPour();
+    const ready = engine.canPour() && !state.pouring;
     paintButton(
       x,
       y,
       w,
       h,
-      '倒入出品杯',
-      ready ? '#1a2e28' : 'rgba(28,42,36,0.35)',
+      state.pouring ? '倒杯中…' : '倒入出品杯',
+      ready || state.pouring ? '#1a2e28' : 'rgba(28,42,36,0.35)',
       '#fff8ee',
-      ready ? () => apply(engine.pour()) : null,
+      ready ? beginPour : null,
     );
     return;
   }
@@ -846,6 +1106,7 @@ function paintRail(rail, engine) {
           ...(engine.iceFilled ? [{ materialId: 'M45' }] : []),
         ];
     paintVessel(
+      'serve',
       x,
       y,
       vesselW,
@@ -856,9 +1117,9 @@ function paintRail(rail, engine) {
       serveLayers,
       CUP_COLORS[engine.cupId] || 'rgba(188,214,224,0.55)',
     );
-    const offset = Date.now() < state.shakeUntil ? Math.sin(Date.now() / 40) * 4 : 0;
     paintVessel(
-      x + vesselW + gap + offset,
+      'mix',
+      x + vesselW + gap,
       y,
       vesselW,
       vesselH,
@@ -867,6 +1128,7 @@ function paintRail(rail, engine) {
       mixLines(engine),
       mixLayers,
       'rgba(210,190,160,0.5)',
+      { showLine: true },
     );
   }
   paintAction(engine, x, actionY, w, actionH);
@@ -903,6 +1165,12 @@ function paintBin(x, y, w, h, mat, { current, done, selected, onTap }) {
     ctx.fillText('已加', x + w - 10, y + h / 2 + 4);
     ctx.textAlign = 'left';
   }
+  state.binPos[mat.id] = {
+    x,
+    y: y - state.scroll,
+    w,
+    h,
+  };
   hit(x, y, w, h, onTap, true);
 }
 
@@ -933,7 +1201,9 @@ function walkDeck(deck, engine, draw) {
         current: mat.id === activeId,
         done: !isCup && matDone(engine, mat.id),
         selected: isCup && engine.cupId === mat.id,
-        onTap: isCup ? () => apply(engine.selectCup(mat.id)) : () => onMaterial(mat.id),
+        onTap: isCup
+          ? () => apply(engine.selectCup(mat.id), { matId: mat.id, toMixer: false })
+          : () => onMaterial(mat.id),
       });
     });
     y += Math.ceil(rows.length / cols) * (bh + gap) + 8;
@@ -1021,7 +1291,11 @@ function paintPortionDose(dose, cardX, cardY, cardW, cardH) {
   const btnW = (cardW - 56) / 2;
   paintButton(cardX + 24, cardY + cardH - 56, btnW, 40, '取消', '#efe6d8', '#1c2a24', closeDose);
   paintButton(cardX + 32 + btnW, cardY + cardH - 56, btnW, 40, '确认加入', '#1a2e28', '#fff8ee', () => {
-    apply(state.engine.confirmPortion(dose.matId, dose.clicks));
+    const target = state.engine.currentStep.expected.target;
+    apply(state.engine.confirmPortion(dose.matId, dose.clicks), {
+      matId: dose.matId,
+      toMixer: target !== '出品杯',
+    });
   });
 }
 
@@ -1094,7 +1368,11 @@ function paintSliderDose(dose, cardX, cardY, cardW, cardH) {
     const result = dose.kind === 'ice'
       ? engine.confirmFillSlider(item.materialId, state.sliderValue)
       : engine.confirmSlider(item.materialId, state.sliderValue, { auto: false });
-    apply(result);
+    const target = engine.currentStep.expected.target;
+    apply(result, {
+      matId: item.materialId,
+      toMixer: dose.kind === 'ice' ? true : target !== '出品杯',
+    });
   });
 }
 
@@ -1169,12 +1447,56 @@ function paintFinish() {
   paintButton(x + 24, y + cardH - 52, cardW - 48, 40, '返回选关', '#efe6d8', '#1c2a24', goHome);
 }
 
+function paintFx() {
+  const now = Date.now();
+  pruneFx(now);
+  state.fx.forEach((item) => {
+    const t = clamp((now - item.t0) / item.dur, 0, 1);
+    if (item.type === 'spark') {
+      const px = item.x + item.dx * t;
+      const py = item.y + item.dy * t;
+      ctx.globalAlpha = 1 - t;
+      ctx.beginPath();
+      ctx.fillStyle = item.color;
+      ctx.arc(px, py, 3 * (1 - t * 0.5), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      return;
+    }
+    if (item.type === 'fly') {
+      const ease = 1 - (1 - t) ** 3;
+      const px = item.x0 + (item.x1 - item.x0) * ease;
+      const py = item.y0 + (item.y1 - item.y0) * ease - Math.sin(Math.PI * t) * 36;
+      const size = 18;
+      picture(
+        `assets/materials/${item.matId}`,
+        px - size / 2,
+        py - size / 2,
+        size,
+        size,
+        6,
+        item.color,
+      );
+      if (t > 0.85) {
+        ctx.globalAlpha = (1 - t) / 0.15;
+        ctx.beginPath();
+        ctx.fillStyle = item.color;
+        ctx.arc(item.x1, item.y1, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+    }
+  });
+}
+
 function paintPlay() {
   const engine = state.engine;
   const boxes = layout();
+  state.binPos = {};
   paintBackground('assets/bg/counter');
   paintRail(boxes.rail, engine);
   paintDeck(boxes.deck, engine);
+  paintFx();
   paintDose();
   paintFinish();
 }
@@ -1191,7 +1513,7 @@ function render() {
   if (state.screen === 'play' && state.engine) paintPlay();
   else paintHome();
   rendering = false;
-  if (Date.now() < state.shakeUntil) queueShake();
+  if (needsAnim()) ensureAnimLoop();
   if (renderQueued) {
     renderQueued = false;
     render();
@@ -1215,6 +1537,7 @@ function pointOf(touch) {
 }
 
 wx.onTouchStart((event) => {
+  unlockAudio();
   const point = pointOf(event.touches[0]);
   const now = Date.now();
   stopInertia();
