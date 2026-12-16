@@ -77,19 +77,28 @@ const MAT_COLORS = {
   M85: '#e8b860',
 };
 const ZONES = [
-  ['teaBarrel', '茶桶'],
-  ['ambientShelf', '常温货架'],
-  ['coldTopping', '冷藏小料'],
-  ['coldLiquid', '冷藏液体'],
-  ['fillZone', '定容'],
+  ['teaBarrel', '茶桶', '5ml 步进', 'liquid'],
+  ['ambientShelf', '常温货架', '常温货架', 'solid'],
+  ['coldTopping', '冷藏小料', '冷藏台面', 'solid'],
+  ['coldLiquid', '冷藏液体', '量杯量取', 'liquid'],
+  ['fillZone', '定容', '最高700cc', 'ice'],
 ];
-const BIN_H = 58;
-const BIN_GAP = 8;
+const TOOLS = {
+  M02: 'slotted', M05: 'tongs', M09: 'slotted', M23: 'round', M31: 'jigger', M32: 'jigger',
+  M34: 'jigger', M35: 'jigger', M44: 'jigger', M45: 'ice', M50: 'jigger', M51: 'round',
+  M52: 'slotted', M53: 'slotted', M54: 'slotted', M55: 'jigger', M56: 'jigger', M57: 'jigger',
+  M58: 'jigger', M59: 'slotted', M60: 'slotted', M61: 'jigger', M62: 'tongs', M63: 'slotted',
+  M64: 'slotted', M65: 'slotted', M66: 'round', M67: 'round', M68: 'round', M69: 'slotted',
+  M70: 'slotted', M71: 'jigger', M72: 'jigger', M73: 'jigger', M74: 'jigger', M75: 'round',
+  M76: 'round', M77: 'round', M78: 'jigger', M79: 'jigger', M80: 'jigger', M81: 'jigger',
+  M82: 'jigger', M83: 'jigger', M84: 'jigger', M85: 'jigger',
+};
 
 const products = [...new Map(config.variants.map((item) => [item.levelId, item])).values()].map((item) => ({
   id: item.levelId,
   name: item.productName,
-  tip: item.levelId === 'G01' ? '摇雪克 · 点一下计满' : '冰沙机 · 1 档打碎',
+  badge: item.levelId === 'G01' ? '雪克杯' : '冰沙杯',
+  tip: item.levelId === 'G01' ? '摇雪克 · 点一下=20下' : '冰沙机 · 1档打碎',
   image: `assets/products/${item.levelId.toLowerCase()}`,
   sizes: config.variants.filter((size) => size.levelId === item.levelId),
 }));
@@ -114,12 +123,25 @@ const state = {
   blending: false,
   blendProgress: 0,
   blendTimer: null,
+  shakeStart: 0,
   shakeUntil: 0,
   pouring: false,
+  pourStart: 0,
   pourUntil: 0,
+  splashStart: 0,
   splashUntil: 0,
   layerPopUntil: 0,
   layerPopCount: 0,
+  stirStart: 0,
+  stirUntil: 0,
+  rejectStart: 0,
+  rejectUntil: 0,
+  catchKey: '',
+  catchStart: 0,
+  catchUntil: 0,
+  pressId: '',
+  pressStart: 0,
+  pressUntil: 0,
   fx: [],
   binPos: {},
   vessels: { serve: null, mix: null },
@@ -128,8 +150,13 @@ const state = {
 let gesture = null;
 let rendering = false;
 let renderQueued = false;
+let renderScheduled = false;
 let inertiaRaf = null;
 let animRaf = null;
+let animTick = false;
+let assetEpoch = 0;
+let deckCanvas = null;
+let deckCache = null;
 
 function measure() {
   const info = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync();
@@ -141,6 +168,13 @@ function measure() {
   view.left = safe.left || 0;
   view.right = Math.max(0, info.windowWidth - (safe.right ?? info.windowWidth));
   view.bottom = Math.max(0, info.windowHeight - (safe.bottom ?? info.windowHeight));
+  if (typeof wx.getMenuButtonBoundingClientRect === 'function') {
+    const menu = wx.getMenuButtonBoundingClientRect();
+    if (menu && menu.width > 0 && menu.left > info.windowWidth * 0.5) {
+      view.right = Math.max(view.right, info.windowWidth - menu.left + 8);
+    }
+  }
+  deckCache = null;
   canvas.width = Math.max(1, Math.round(view.width * view.pixelRatio));
   canvas.height = Math.max(1, Math.round(view.height * view.pixelRatio));
   ctx.setTransform(view.pixelRatio, 0, 0, view.pixelRatio, 0, 0);
@@ -217,6 +251,8 @@ function readyImage(src) {
       const path = list[record.index++];
       img.onload = () => {
         record.ready = true;
+        assetEpoch += 1;
+        deckCache = null;
         render();
       };
       img.onerror = tryNext;
@@ -248,6 +284,59 @@ function picture(src, x, y, w, h, radius, fallback) {
   ctx.fill();
 }
 
+function pictureCover(src, x, y, w, h, radius, fallback) {
+  if (w <= 1 || h <= 1) return false;
+  const img = readyImage(src);
+  ctx.save();
+  ctx.beginPath();
+  if (radius) roundRect(x, y, w, h, radius);
+  else {
+    ctx.rect(x, y, w, h);
+    ctx.closePath();
+  }
+  ctx.clip();
+  if (!img) {
+    if (fallback) {
+      ctx.fillStyle = fallback;
+      ctx.fillRect(x, y, w, h);
+    }
+    ctx.restore();
+    return false;
+  }
+  const scale = Math.max(w / img.width, h / img.height);
+  const dw = img.width * scale;
+  const dh = img.height * scale;
+  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  ctx.restore();
+  return true;
+}
+
+function pictureContain(src, x, y, w, h, radius, fallback, align = 'center') {
+  if (w <= 1 || h <= 1) return false;
+  const img = readyImage(src);
+  ctx.save();
+  if (radius) {
+    roundRect(x, y, w, h, radius);
+    ctx.clip();
+  }
+  if (!img) {
+    if (fallback) {
+      ctx.fillStyle = fallback;
+      ctx.fillRect(x, y, w, h);
+    }
+    ctx.restore();
+    return false;
+  }
+  const scale = Math.min(w / img.width, h / img.height);
+  const dw = img.width * scale;
+  const dh = img.height * scale;
+  const dx = x + (w - dw) / 2;
+  const dy = align === 'bottom' ? y + h - dh : y + (h - dh) / 2;
+  ctx.drawImage(img, dx, dy, dw, dh);
+  ctx.restore();
+  return true;
+}
+
 function warmAssets() {
   preload('assets/bg/home-store');
   preload('assets/bg/counter');
@@ -257,6 +346,7 @@ function warmAssets() {
   products.forEach((product) => preload(product.image));
   cups.forEach((cup) => preload(`assets/materials/${cup.id}`));
   shelf.slice(0, 24).forEach((mat) => preload(`assets/materials/${mat.id}`));
+  ['slotted', 'tongs', 'round', 'jigger', 'ice'].forEach((id) => preload(`assets/tools/${id}`));
 }
 
 function clipText(text, max) {
@@ -283,15 +373,13 @@ function wrap(text, maxWidth) {
   return lines.length ? lines : [''];
 }
 
-function paintBackground(src) {
+function paintPhoto(src) {
   const img = readyImage(src);
   if (img) {
     const scale = Math.max(view.width / img.width, view.height / img.height);
     const dw = img.width * scale;
     const dh = img.height * scale;
     ctx.drawImage(img, (view.width - dw) / 2, (view.height - dh) / 2, dw, dh);
-    ctx.fillStyle = 'rgba(255, 244, 230, 0.72)';
-    ctx.fillRect(0, 0, view.width, view.height);
     return;
   }
   const sky = ctx.createLinearGradient(0, 0, view.width, view.height);
@@ -333,17 +421,113 @@ function startInertia(velocity) {
   inertiaRaf = requestFrame(tickInertia);
 }
 
-function paintButton(x, y, w, h, label, fill, color, onTap, scroll = false) {
+function paintButton(x, y, w, h, label, fill, color, onTap, scroll = false, fontSize = 15) {
   if (w <= 0 || h <= 0) return;
   ctx.fillStyle = fill;
-  roundRect(x, y, w, h, 12);
+  roundRect(x, y, w, h, Math.min(12, h / 2));
   ctx.fill();
   ctx.fillStyle = color;
-  ctx.font = '600 15px sans-serif';
+  ctx.font = `600 ${fontSize}px sans-serif`;
   ctx.textAlign = 'center';
-  ctx.fillText(clipText(label, w - 12), x + w / 2, y + h / 2 + 5);
+  ctx.fillText(clipText(label, w - 12), x + w / 2, y + h / 2 + fontSize * 0.35);
   ctx.textAlign = 'left';
   if (onTap) hit(x, y, w, h, onTap, scroll);
+}
+
+function smoothstep(t) {
+  const k = clamp(t, 0, 1);
+  return k * k * (3 - 2 * k);
+}
+
+function sampleMotion(keys, t) {
+  const u = clamp(t, 0, 1);
+  let index = 0;
+  while (index < keys.length - 2 && u > keys[index + 1].t) index += 1;
+  const from = keys[index];
+  const to = keys[index + 1];
+  const span = to.t - from.t || 1;
+  const mix = smoothstep((u - from.t) / span);
+  const pick = (key, fallback) => {
+    const start = from[key] ?? fallback;
+    const end = to[key] ?? start;
+    return start + (end - start) * mix;
+  };
+  return { rot: pick('rot', 0), x: pick('x', 0), y: pick('y', 0), s: pick('s', 1) };
+}
+
+function flyEase(t) {
+  const u = clamp(t, 0, 1);
+  return 1 - (1 - u) ** 3;
+}
+
+const SHAKE_KEYS = [
+  { t: 0, rot: 0, x: 0, y: 0 },
+  { t: 0.1, rot: -14, x: -8, y: 0 },
+  { t: 0.2, rot: 12, x: 7, y: 0 },
+  { t: 0.3, rot: -12, x: 0, y: -3 },
+  { t: 0.4, rot: 11, x: 5, y: 0 },
+  { t: 0.55, rot: -9, x: -4, y: 0 },
+  { t: 0.7, rot: 8, x: 3, y: 0 },
+  { t: 0.85, rot: -5, x: 0, y: 0 },
+  { t: 1, rot: 0, x: 0, y: 0 },
+];
+const POUR_KEYS = [
+  { t: 0, rot: 0, x: 0, y: 0 },
+  { t: 0.35, rot: -28, x: -8, y: 6 },
+  { t: 0.7, rot: -34, x: -10, y: 8 },
+  { t: 1, rot: 0, x: 0, y: 0 },
+];
+const BLEND_KEYS = [
+  { t: 0, rot: 0, y: 0, s: 1 },
+  { t: 0.25, rot: -2, y: 2, s: 1 },
+  { t: 0.5, rot: 2, y: -2, s: 0.99 },
+  { t: 0.75, rot: -1, y: 2, s: 1 },
+  { t: 1, rot: 0, y: 0, s: 1 },
+];
+const STIR_KEYS = [
+  { t: 0, rot: 0 },
+  { t: 0.25, rot: -6 },
+  { t: 0.75, rot: 6 },
+  { t: 1, rot: 0 },
+];
+const REJECT_KEYS = [
+  { t: 0, x: 0 },
+  { t: 0.25, x: -6 },
+  { t: 0.75, x: 6 },
+  { t: 1, x: 0 },
+];
+const RECEIVE_KEYS = [
+  { t: 0, y: 0, s: 1 },
+  { t: 0.4, y: 4, s: 1.02 },
+  { t: 0.7, y: -2, s: 1 },
+  { t: 1, y: 0, s: 1 },
+];
+const CATCH_KEYS = [
+  { t: 0, s: 1 },
+  { t: 0.4, s: 1.05 },
+  { t: 1, s: 1 },
+];
+const SCOOP_KEYS = [
+  { t: 0, s: 1 },
+  { t: 0.4, s: 0.94 },
+  { t: 0.7, s: 1.03 },
+  { t: 1, s: 1 },
+];
+
+function withCupMotion(box, motion, draw) {
+  if (!motion) {
+    draw();
+    return;
+  }
+  const ox = box.x + box.w * (motion.originX ?? 0.5);
+  const oy = box.y + box.h * (motion.originY ?? 0.55);
+  ctx.save();
+  ctx.translate(ox + motion.x, oy + motion.y);
+  ctx.rotate((motion.rot * Math.PI) / 180);
+  ctx.scale(motion.s, motion.s);
+  ctx.translate(-ox, -oy);
+  draw();
+  ctx.restore();
 }
 
 function requestFrame(fn) {
@@ -358,46 +542,78 @@ function needsAnim() {
     || now < state.pourUntil
     || now < state.splashUntil
     || now < state.layerPopUntil
+    || now < state.stirUntil
+    || now < state.rejectUntil
+    || now < state.catchUntil
+    || now < state.pressUntil
     || state.blending
     || state.pouring
     || state.fx.length > 0
   );
 }
 
+function landFly(item) {
+  if (!item || item.caught) return;
+  item.caught = true;
+  state.catchKey = item.vesselKey || '';
+  state.catchStart = Date.now();
+  state.catchUntil = state.catchStart + 380;
+}
+
 function pruneFx(now = Date.now()) {
-  state.fx = state.fx.filter((item) => now - item.t0 < item.dur);
+  const keep = [];
+  state.fx.forEach((item) => {
+    if (now - item.t0 < item.dur) {
+      keep.push(item);
+      return;
+    }
+    if (item.type === 'fly') landFly(item);
+  });
+  state.fx = keep;
 }
 
 function ensureAnimLoop() {
-  if (animRaf != null) return;
+  if (animRaf != null || animTick) return;
   const tick = () => {
     animRaf = null;
     pruneFx();
     if (state.pouring && Date.now() >= state.pourUntil) state.pouring = false;
-    if (!needsAnim()) {
-      render();
-      return;
-    }
+    animTick = true;
     render();
+    animTick = false;
+    if (!needsAnim()) return;
     animRaf = requestFrame(tick);
   };
   animRaf = requestFrame(tick);
 }
 
-function kickShake(ms = 560) {
-  state.shakeUntil = Date.now() + ms;
-  state.splashUntil = Date.now() + 420;
+function kickSplash(ms = 450) {
+  state.splashStart = Date.now();
+  state.splashUntil = state.splashStart + ms;
   ensureAnimLoop();
 }
 
-function kickSplash(ms = 420) {
-  state.splashUntil = Date.now() + ms;
+function kickShake(ms = 560) {
+  state.shakeStart = Date.now();
+  state.shakeUntil = state.shakeStart + ms;
+  kickSplash(450);
+}
+
+function kickStir() {
+  state.stirStart = Date.now();
+  state.stirUntil = state.stirStart + 520;
+  kickSplash(420);
+}
+
+function kickReject() {
+  state.rejectStart = Date.now();
+  state.rejectUntil = state.rejectStart + 350;
   ensureAnimLoop();
 }
 
 function bumpLayerPop(count) {
   state.layerPopCount = count;
-  state.layerPopUntil = Date.now() + 420;
+  state.layerPopUntil = Date.now() + 380;
   ensureAnimLoop();
 }
 
@@ -452,7 +668,7 @@ function spawnSparks(x, y, color) {
       dy: Math.sin(ang) * dist,
       color,
       t0: now,
-      dur: 420,
+      dur: 520,
     });
   }
   ensureAnimLoop();
@@ -460,11 +676,15 @@ function spawnSparks(x, y, color) {
 
 function spawnFly(matId, toMixer) {
   const from = state.binPos[matId];
-  const target = toMixer ? state.vessels.mix : state.vessels.serve;
+  const vesselKey = toMixer ? 'mix' : 'serve';
+  const target = state.vessels[vesselKey];
+  state.pressId = matId;
+  state.pressStart = Date.now();
+  state.pressUntil = state.pressStart + 450;
   if (!from || !target?.body) {
     spawnSparks(
       target?.body ? target.body.x + target.body.w / 2 : view.width * 0.25,
-      target?.body ? target.body.y + target.body.h * 0.55 : view.height * 0.4,
+      target?.body ? target.body.y + target.body.h * 0.62 : view.height * 0.4,
       MAT_COLORS[matId] || '#e2a35a',
     );
     return;
@@ -473,13 +693,16 @@ function spawnFly(matId, toMixer) {
   state.fx.push({
     type: 'fly',
     matId,
+    tool: TOOLS[matId] || 'slotted',
+    vesselKey,
     x0: from.x + from.w / 2,
     y0: from.y + from.h / 2,
     x1: target.body.x + target.body.w / 2,
-    y1: target.body.y + target.body.h * (toMixer ? 0.55 : 0.35),
+    y1: target.body.y + target.body.h * (toMixer ? 0.62 : 0.42),
     color: MAT_COLORS[matId] || CUP_COLORS[matId] || '#e2a35a',
     t0: now,
-    dur: 420,
+    dur: 560,
+    caught: false,
   });
   ensureAnimLoop();
 }
@@ -490,7 +713,8 @@ function beginPour() {
   unlockAudio();
   playFeedback('ok');
   state.pouring = true;
-  state.pourUntil = Date.now() + 620;
+  state.pourStart = Date.now();
+  state.pourUntil = state.pourStart + 620;
   kickSplash(620);
   ensureAnimLoop();
   setTimeout(() => {
@@ -509,21 +733,34 @@ function goHome() {
   leaveBlend();
   stopInertia();
   closeDose();
+  clearFxState();
   state.engine = null;
   state.screen = 'home';
   state.scroll = 0;
   state.focusToken = '';
-  state.shakeUntil = 0;
 }
 
 function clearFxState() {
   state.fx = [];
+  state.shakeStart = 0;
   state.shakeUntil = 0;
+  state.pourStart = 0;
   state.pourUntil = 0;
+  state.splashStart = 0;
   state.splashUntil = 0;
   state.layerPopUntil = 0;
   state.layerPopCount = 0;
   state.pouring = false;
+  state.stirStart = 0;
+  state.stirUntil = 0;
+  state.rejectStart = 0;
+  state.rejectUntil = 0;
+  state.catchKey = '';
+  state.catchStart = 0;
+  state.catchUntil = 0;
+  state.pressId = '';
+  state.pressStart = 0;
+  state.pressUntil = 0;
 }
 
 function startLevel(levelId, size) {
@@ -555,6 +792,7 @@ function apply(result, opts = {}) {
   playFeedback(result?.feedbackKey || (result?.ok ? 'ok' : 'error'));
   if (!result?.ok) {
     if (state.dose && result?.message) state.doseError = result.message;
+    kickReject();
     return result;
   }
   closeDose();
@@ -663,8 +901,14 @@ function currentMatId(engine) {
 
 function deckGroups() {
   return [
-    ['杯具', cups, true],
-    ...ZONES.map(([zone, title]) => [title, shelf.filter((mat) => mat.zone === zone), false]),
+    { title: '杯具', tip: '取杯贴标', kind: 'cup', rows: cups, isCup: true },
+    ...ZONES.map(([zone, title, tip, kind]) => ({
+      title,
+      tip,
+      kind,
+      rows: shelf.filter((mat) => mat.zone === zone),
+      isCup: false,
+    })),
   ];
 }
 
@@ -722,23 +966,6 @@ function layerLabel(row, engine) {
   return name;
 }
 
-function serveLines(engine) {
-  const rows = [...engine.baseAdded];
-  if (engine.poured) rows.push(...engine.mixAdded);
-  if (!rows.length) return ['空杯'];
-  return rows.map((row) => layerLabel(row, engine));
-}
-
-function mixLines(engine) {
-  if (engine.poured) return ['已倒出'];
-  const rows = engine.mixAdded.map((row) => layerLabel(row, engine));
-  if (engine.iceFilled) rows.push(`冰块 ${engine.variant.fillLineCc}cc`);
-  if (engine.stirDone && engine.mixAdded.length) rows.push('已搅拌');
-  if (engine.shakeCount) rows.push('已摇匀');
-  if (engine.blendDone) rows.push('已打碎');
-  return rows.length ? rows : ['空杯'];
-}
-
 function mixImage(container) {
   return container === '冰沙杯' ? 'assets/vessels/blender' : 'assets/vessels/shaker';
 }
@@ -749,70 +976,185 @@ function layout() {
   const width = view.width - left - view.right;
   const height = view.height - top - view.bottom;
   if (view.width > view.height + 80) {
-    const railW = Math.round(clamp(width * 0.34, 240, 360));
+    const railW = Math.round(clamp(width * 0.4, 280, 430));
     return {
       rail: { x: left + 8, y: top + 8, w: railW - 12, h: height - 16 },
       deck: { x: left + railW + 4, y: top + 8, w: width - railW - 12, h: height - 16 },
     };
   }
-  const railH = Math.round(height * 0.46);
+  const railH = Math.round(height * 0.52);
   return {
     rail: { x: left + 8, y: top + 8, w: width - 16, h: railH - 8 },
     deck: { x: left + 8, y: top + railH + 4, w: width - 16, h: height - railH - 12 },
   };
 }
 
-function paintHome() {
-  paintBackground('assets/bg/home-store');
-  const left = view.left + 20;
-  const top = view.top + 16;
-  ctx.fillStyle = '#c4782c';
-  ctx.font = '600 13px sans-serif';
-  ctx.fillText('按配方调制', left, top + 14);
-  ctx.fillStyle = '#1c2a24';
-  ctx.font = '700 32px sans-serif';
-  ctx.fillText('调饮大师', left, top + 50);
-  ctx.fillStyle = '#5d6f66';
-  ctx.font = '400 14px sans-serif';
-  ctx.fillText(clipText('选规格后从贴杯做到倒杯', view.width - left - view.right - 24), left, top + 74);
+function paintWideChoice(x, y, w, h, title, sub, onTap) {
+  const fill = ctx.createLinearGradient(x, y, x, y + h);
+  fill.addColorStop(0, '#6b4a2e');
+  fill.addColorStop(1, '#4a3220');
+  ctx.fillStyle = fill;
+  roundRect(x, y, w, h, 8);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,220,170,0.22)';
+  ctx.lineWidth = 1;
+  roundRect(x, y, w, h, 8);
+  ctx.stroke();
+  const mid = y + h / 2 + 1;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#fff8ee';
+  ctx.font = '700 14px sans-serif';
+  const titleW = ctx.measureText(title).width;
+  ctx.fillText(title, x + 10, mid);
+  ctx.font = '400 11px sans-serif';
+  ctx.fillStyle = '#f2e2c8';
+  ctx.textAlign = 'right';
+  ctx.fillText(clipText(sub, Math.max(24, w - titleW - 28)), x + w - 10, mid);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  hit(x, y, w, h, onTap);
+}
 
-  const contentTop = top + 92;
-  const contentH = view.height - view.bottom - contentTop - 16;
-  const gap = 12;
-  const side = view.width >= 640;
-  const cardW = side
-    ? (view.width - view.left - view.right - 40 - gap) / products.length
-    : view.width - view.left - view.right - 40;
-  const cardH = side ? Math.max(160, contentH) : Math.min(190, (contentH - gap) / products.length);
-  products.forEach((product, index) => {
-    const x = left + (side ? index * (cardW + gap) : 0);
-    const y = contentTop + (side ? 0 : index * (cardH + gap));
-    ctx.fillStyle = 'rgba(255,252,247,0.94)';
-    roundRect(x, y, cardW, cardH, 18);
-    ctx.fill();
-    picture(product.image, x + 16, y + 16, 72, 72, 14);
-    ctx.fillStyle = '#1c2a24';
-    ctx.font = '600 18px sans-serif';
-    ctx.fillText(clipText(product.name, cardW - 116), x + 100, y + 44);
-    ctx.fillStyle = '#5d6f66';
-    ctx.font = '400 13px sans-serif';
-    ctx.fillText(clipText(product.tip, cardW - 116), x + 100, y + 68);
-    const btnGap = 8;
-    const btnW = (cardW - 32 - btnGap * (product.sizes.length - 1)) / product.sizes.length;
-    const btnY = y + cardH - 58;
-    product.sizes.forEach((size, sizeIndex) => {
-      const bx = x + 16 + sizeIndex * (btnW + btnGap);
-      paintButton(bx, btnY, btnW, 42, `${size.size}  ${size.fillLineCc}cc`, '#1a2e28', '#fff8ee', () => {
-        startLevel(product.id, size.size);
+function paintLevelCard(x, y, w, h, product) {
+  const mediaW = Math.min(92, Math.max(76, Math.round(w * 0.28)));
+  ctx.fillStyle = 'rgba(10,12,10,0.28)';
+  roundRect(x + 1, y + 5, w, h, 14);
+  ctx.fill();
+  ctx.save();
+  roundRect(x, y, w, h, 14);
+  ctx.clip();
+  const card = ctx.createLinearGradient(x, y, x, y + h);
+  card.addColorStop(0, '#fffdf8');
+  card.addColorStop(1, '#f3eadc');
+  ctx.fillStyle = card;
+  ctx.fillRect(x, y, w, h);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, mediaW, h);
+  ctx.clip();
+  ctx.fillStyle = '#17120e';
+  ctx.fillRect(x, y, mediaW, h);
+  pictureCover(product.image, x, y, mediaW, h, 0);
+  ctx.restore();
+  const badge = product.badge;
+  ctx.font = '700 10px sans-serif';
+  const badgeW = Math.min(mediaW - 12, ctx.measureText(badge).width + 12);
+  ctx.fillStyle = '#ffe9a8';
+  roundRect(x + 6, y + 6, badgeW, 16, 8);
+  ctx.fill();
+  ctx.fillStyle = '#1c2a24';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(clipText(badge, badgeW - 8), x + 6 + badgeW / 2, y + 14);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+
+  const bx = x + mediaW + 12;
+  const bw = Math.max(36, w - mediaW - 22);
+  const btnH = h >= 150 ? 34 : 30;
+  const btnGap = 6;
+  const btnTop = y + h - 10 - btnH * product.sizes.length - btnGap * (product.sizes.length - 1);
+  ctx.fillStyle = '#1c2a24';
+  ctx.font = '700 16px sans-serif';
+  ctx.fillText(clipText(product.name, bw), bx, Math.min(y + 28, btnTop - 22));
+  if (btnTop - y >= 52) {
+    ctx.fillStyle = '#6d6458';
+    ctx.font = '400 12px sans-serif';
+    ctx.fillText(clipText(`${product.id} · ${product.tip}`, bw), bx, Math.min(y + 48, btnTop - 8));
+  }
+  product.sizes.forEach((size, index) => {
+    paintWideChoice(
+      bx,
+      btnTop + index * (btnH + btnGap),
+      bw,
+      btnH,
+      size.size,
+      `${size.fillLineCc}cc · ${size.action?.label || ''}`,
+      () => startLevel(product.id, size.size),
+    );
+  });
+  ctx.restore();
+}
+
+function paintHome() {
+  paintPhoto('assets/bg/home-store');
+  const veil = ctx.createLinearGradient(0, 0, 0, view.height);
+  veil.addColorStop(0, 'rgba(18,14,10,0.58)');
+  veil.addColorStop(0.45, 'rgba(18,14,10,0.4)');
+  veil.addColorStop(1, 'rgba(18,14,10,0.72)');
+  ctx.fillStyle = veil;
+  ctx.fillRect(0, 0, view.width, view.height);
+
+  const left = view.left + 16;
+  const rightPad = view.right + 16;
+  const top = view.top + 12;
+  const bottom = view.bottom + 10;
+  const landscape = view.width > view.height + 40;
+  if (landscape) {
+    const brandW = view.width >= 780 ? 128 : 0;
+    if (brandW) {
+      const brandY = view.height * 0.38;
+      ctx.fillStyle = '#f0d6a8';
+      ctx.font = '600 11px sans-serif';
+      ctx.fillText('门店实训', left, brandY);
+      ctx.fillStyle = '#f7f1e6';
+      ctx.font = '700 28px sans-serif';
+      ctx.fillText('调饮大师', left, brandY + 32);
+      ctx.fillStyle = 'rgba(255,248,236,0.86)';
+      ctx.font = '400 12px sans-serif';
+      wrap('按配方做一杯', brandW).forEach((line, index) => {
+        ctx.fillText(line, left, brandY + 54 + index * 16);
       });
+    } else {
+      ctx.fillStyle = '#f7f1e6';
+      ctx.font = '700 22px sans-serif';
+      ctx.fillText('调饮大师', left, top + 20);
+      ctx.fillStyle = 'rgba(255,248,236,0.8)';
+      ctx.font = '400 12px sans-serif';
+      ctx.fillText('按配方做一杯', left + 108, top + 20);
+    }
+    const gridX = left + brandW + (brandW ? 10 : 0);
+    const gridW = view.width - rightPad - gridX;
+    const gridTop = brandW ? top : top + 32;
+    const gridH = view.height - bottom - gridTop - 18;
+    const cardH = clamp(gridH - 4, 136, 168);
+    const gridY = gridTop + Math.max(0, (gridH - cardH) / 2);
+    const gap = 10;
+    const cardW = (gridW - gap) / products.length;
+    products.forEach((product, index) => {
+      paintLevelCard(gridX + index * (cardW + gap), gridY, cardW, cardH, product);
     });
+    ctx.fillStyle = 'rgba(247,241,230,0.62)';
+    ctx.font = '400 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('点规格进入操作台', gridX + gridW / 2, Math.min(view.height - bottom, gridY + cardH + 16));
+    ctx.textAlign = 'left';
+    return;
+  }
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f0d6a8';
+  ctx.font = '600 12px sans-serif';
+  ctx.fillText('门店实训', view.width / 2, top + 16);
+  ctx.fillStyle = '#f7f1e6';
+  ctx.font = '700 30px sans-serif';
+  ctx.fillText('调饮大师', view.width / 2, top + 50);
+  ctx.fillStyle = 'rgba(255,248,236,0.86)';
+  ctx.font = '400 13px sans-serif';
+  ctx.fillText('按配方做一杯', view.width / 2, top + 74);
+  ctx.textAlign = 'left';
+  const cardW = view.width - left - rightPad;
+  const cardH = 156;
+  products.forEach((product, index) => {
+    paintLevelCard(left, top + 90 + index * (cardH + 10), cardW, cardH, product);
   });
 }
 
 function paintDots(engine, x, y, w) {
   const steps = engine.machine.steps;
   const gap = 6;
-  const size = Math.min(22, (w - gap * (steps.length - 1)) / steps.length);
+  const size = Math.min(18, (w - gap * (steps.length - 1)) / steps.length);
   steps.forEach((step, index) => {
     const cx = x + index * (size + gap);
     ctx.fillStyle = index < engine.stepIndex ? '#2f8f62' : index === engine.stepIndex ? '#1a2e28' : '#efe6d8';
@@ -821,23 +1163,12 @@ function paintDots(engine, x, y, w) {
     ctx.fillStyle = index <= engine.stepIndex ? '#fff8ee' : '#8a5a28';
     ctx.font = '600 11px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(String(index + 1), cx + size / 2, y + size / 2 + 4);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(index + 1), cx + size / 2, y + size / 2 + 1);
     ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
   });
   return y + size;
-}
-
-function paintToast(engine, x, y, w) {
-  if (!engine.lastMessage || state.dose) return y;
-  const error = engine.lastTone === 'error';
-  ctx.font = '600 13px sans-serif';
-  const line = clipText(engine.lastMessage, w - 16);
-  ctx.fillStyle = error ? 'rgba(196,71,58,0.12)' : 'rgba(47,143,98,0.12)';
-  roundRect(x, y, w, 28, 8);
-  ctx.fill();
-  ctx.fillStyle = error ? '#c4473a' : '#2f8f62';
-  ctx.fillText(line, x + 8, y + 19);
-  return y + 36;
 }
 
 function paintCupShape(x, y, w, h, tint) {
@@ -863,140 +1194,195 @@ function layerCaption(engine, row) {
   return layerLabel(row, engine);
 }
 
-function paintFillLayers(x, y, w, h, rows, engine, { showLine = false, wobble = 0 } = {}) {
-  const padX = Math.max(8, w * 0.12);
-  const padBottom = 6;
-  const usable = Math.max(16, h - 18);
-  if (!rows.length) {
-    ctx.fillStyle = 'rgba(255,255,255,0.28)';
-    roundRect(x + padX, y + h * 0.62, w - padX * 2, h * 0.28, 6);
-    ctx.fill();
-    return;
-  }
-  const layerH = Math.min(20, Math.max(11, usable / Math.max(rows.length, 1)));
+function vesselMotion(key) {
   const now = Date.now();
-  const pop = now < state.layerPopUntil
-    ? clamp(1 - (state.layerPopUntil - now) / 420, 0, 1)
-    : 1;
-  rows.forEach((row, index) => {
-    const fromBottom = index;
-    const isNewest = index === rows.length - 1 && now < state.layerPopUntil;
-    const grow = isNewest ? (0.35 + 0.65 * pop) : 1;
-    const lh = layerH * grow;
-    const ly = y + h - padBottom - (fromBottom + 1) * layerH + (layerH - lh)
-      + Math.sin(now / 90 + index) * wobble;
-    const color = MAT_COLORS[row.materialId] || CUP_COLORS[row.materialId] || '#e2a35a';
-    ctx.globalAlpha = isNewest ? 0.55 + 0.45 * pop : 0.92;
-    ctx.fillStyle = color;
-    roundRect(x + padX, ly, w - padX * 2, Math.max(4, lh - 2), 5);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    if (lh > 10) {
-      ctx.fillStyle = 'rgba(28,42,36,0.72)';
-      ctx.font = '600 10px sans-serif';
-      ctx.fillText(clipText(layerCaption(engine, row), w - padX * 2 - 8), x + padX + 4, ly + Math.min(lh - 3, 12));
-    }
-  });
-  if (showLine) {
-    const lineY = y + h * 0.28;
-    ctx.strokeStyle = 'rgba(196,71,58,0.75)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(x + 4, lineY);
-    ctx.lineTo(x + w - 4, lineY);
-    ctx.stroke();
-    ctx.fillStyle = '#c4473a';
-    ctx.font = '600 10px sans-serif';
-    ctx.fillText(`${engine.variant.fillLineCc}cc`, x + w - 42, lineY - 4);
+  if (key === 'mix' && state.pouring && state.pourStart) {
+    return {
+      ...sampleMotion(POUR_KEYS, (now - state.pourStart) / 620),
+      originX: 0.32,
+      originY: 0.22,
+    };
   }
+  if (key === 'mix' && state.shakeStart && now < state.shakeUntil) {
+    const span = state.shakeUntil - state.shakeStart || 560;
+    return sampleMotion(SHAKE_KEYS, (now - state.shakeStart) / span);
+  }
+  if (key === 'mix' && state.blending) return sampleMotion(BLEND_KEYS, (now % 280) / 280);
+  if (key === 'mix' && state.stirStart && now < state.stirUntil) {
+    return sampleMotion(STIR_KEYS, (now - state.stirStart) / 520);
+  }
+  const rejectKey = state.engine?.currentStep?.expected?.type === 'selectCup' ? 'serve' : 'mix';
+  if (key === rejectKey && state.rejectStart && now < state.rejectUntil) {
+    return sampleMotion(REJECT_KEYS, (now - state.rejectStart) / 350);
+  }
+  if (key === 'serve' && state.pouring && state.pourStart) {
+    return sampleMotion(RECEIVE_KEYS, (now - state.pourStart) / 620);
+  }
+  if (state.catchKey === key && state.catchStart && now < state.catchUntil) {
+    return sampleMotion(CATCH_KEYS, (now - state.catchStart) / 380);
+  }
+  return null;
+}
+
+function paintFillLayers(x, y, w, h, rows, engine, { showLine = false, wobble = 0 } = {}) {
+  if (w < 8 || h < 8) return;
+  const now = Date.now();
+  if (rows.length) {
+    const count = rows.length;
+    let layerH = count >= 6 ? 12 : count >= 4 ? 16 : 20;
+    if (count * layerH > h - 2) layerH = (h - 2) / count;
+    const pop = now < state.layerPopUntil ? clamp(1 - (state.layerPopUntil - now) / 380, 0, 1) : 1;
+    const popEase = 1 - (1 - pop) ** 3;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    rows.forEach((row, index) => {
+      const newest = index === rows.length - 1 && now < state.layerPopUntil;
+      const slide = newest ? (1 - popEase) * -12 : 0;
+      const ly = y + h - (index + 1) * layerH + slide + Math.sin(now / 160 + index) * wobble;
+      const lh = Math.max(5, layerH - 1);
+      const ice = row.materialId === 'M45';
+      ctx.globalAlpha = newest ? 0.2 + 0.75 * popEase : 0.9;
+      ctx.fillStyle = ice ? '#dff6ff' : MAT_COLORS[row.materialId] || CUP_COLORS[row.materialId] || '#e2a35a';
+      roundRect(x + 1, ly, Math.max(4, w - 2), lh, 4);
+      ctx.fill();
+      if (lh >= 11) {
+        ctx.fillStyle = ice ? '#2a5b6c' : 'rgba(28,24,15,0.84)';
+        ctx.font = '600 9px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(clipText(layerCaption(engine, row), w - 4), x + w / 2, ly + Math.min(lh - 2, 11));
+        ctx.textAlign = 'left';
+      }
+      ctx.globalAlpha = 1;
+    });
+    ctx.restore();
+  }
+  if (!showLine) return;
+  const lineY = y + h * 0.16;
+  ctx.save();
+  ctx.setLineDash([3, 3]);
+  ctx.strokeStyle = 'rgba(61,126,166,0.92)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x - 2, lineY);
+  ctx.lineTo(x + w + 2, lineY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+  const label = `${engine.variant.fillLineCc}cc`;
+  ctx.font = '600 9px sans-serif';
+  const labelW = ctx.measureText(label).width + 6;
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  roundRect(x + w - labelW + 2, lineY - 12, labelW, 11, 3);
+  ctx.fill();
+  ctx.fillStyle = '#3d7ea6';
+  ctx.fillText(label, x + w - labelW + 5, lineY - 3);
 }
 
 function paintSplash(x, y, w, h) {
-  if (Date.now() >= state.splashUntil) return;
-  const t = 1 - (state.splashUntil - Date.now()) / 420;
-  for (let i = 0; i < 6; i += 1) {
-    const ang = -Math.PI / 2 + (i - 2.5) * 0.28;
-    const dist = 8 + t * 18;
+  const now = Date.now();
+  if (!state.splashStart || now >= state.splashUntil) return;
+  const span = Math.max(1, state.splashUntil - state.splashStart);
+  const t = clamp((now - state.splashStart) / span, 0, 1);
+  const ease = 1 - (1 - t) ** 2;
+  const drops = [
+    [0, 0, 'rgba(142,200,216,0.75)'],
+    [12, -8, 'rgba(226,163,90,0.7)'],
+    [-10, -6, 'rgba(255,255,255,0.8)'],
+    [8, 10, 'rgba(47,143,98,0.55)'],
+  ];
+  const cx = x + w / 2;
+  const cy = y + h * 0.46;
+  drops.forEach(([dx, dy, color]) => {
+    ctx.globalAlpha = 0.9 * (1 - ease);
+    ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.fillStyle = `rgba(255,255,255,${0.55 * (1 - t)})`;
-    ctx.arc(
-      x + w / 2 + Math.cos(ang) * dist,
-      y + h * 0.42 + Math.sin(ang) * dist * 0.6,
-      2 + (1 - t) * 2,
-      0,
-      Math.PI * 2,
-    );
+    ctx.arc(cx + dx * (0.35 + ease * 1.7), cy + dy * (0.35 + ease * 1.7), 3.2 * (1 - ease * 0.35), 0, Math.PI * 2);
     ctx.fill();
-  }
+  });
+  ctx.globalAlpha = 1;
 }
 
-function paintVessel(key, x, y, w, h, label, image, lines, layers = [], tint = 'rgba(188,214,224,0.55)', opts = {}) {
-  const shake = key === 'mix' && Date.now() < state.shakeUntil
-    ? Math.sin(Date.now() / 35) * 5
-    : 0;
-  const blendJitter = key === 'mix' && state.blending
-    ? Math.sin(Date.now() / 28) * 3
-    : 0;
-  const pourTilt = key === 'mix' && state.pouring ? -10 : 0;
-  const drawX = x + shake + blendJitter;
-  ctx.fillStyle = 'rgba(255,252,247,0.96)';
-  roundRect(drawX, y, w, h, 12);
-  ctx.fill();
-  ctx.fillStyle = '#8a5a28';
-  ctx.font = '600 12px sans-serif';
-  ctx.fillText(clipText(label, w - 16), drawX + 8, y + 15);
-  const bodyTop = y + 18;
-  const bodyH = Math.max(36, h - 28);
-  const imgW = Math.min(w - 14, bodyH);
-  const imgX = drawX + (w - imgW) / 2;
+function paintPourStream(box) {
+  const t = clamp((Date.now() - state.pourStart) / 620, 0, 1);
+  let alpha = 0;
+  let len = 0;
+  if (t < 0.25) {
+    const k = t / 0.25;
+    alpha = k;
+    len = 46 * k;
+  } else if (t < 0.8) {
+    const k = (t - 0.25) / 0.55;
+    alpha = 1 - 0.15 * k;
+    len = 46 + 16 * k;
+  } else {
+    const k = (t - 0.8) / 0.2;
+    alpha = 0.85 * (1 - k);
+    len = 62 * (1 - k);
+  }
+  if (len < 1 || alpha <= 0) return;
+  const sx = box.x + box.w * 0.3;
+  const sy = box.y + box.h * 0.64;
   ctx.save();
-  if (pourTilt) {
-    ctx.translate(imgX + imgW / 2, bodyTop + bodyH / 2);
-    ctx.rotate((pourTilt * Math.PI) / 180);
-    ctx.translate(-(imgX + imgW / 2), -(bodyTop + bodyH / 2));
-  }
-  paintCupShape(imgX, bodyTop, imgW, bodyH, tint);
-  picture(image, imgX, bodyTop, imgW, bodyH, 8);
-  paintFillLayers(imgX, bodyTop, imgW, bodyH, layers, state.engine, {
-    showLine: opts.showLine,
-    wobble: state.blending || Date.now() < state.shakeUntil ? 1.2 : 0,
-  });
-  paintSplash(imgX, bodyTop, imgW, bodyH);
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = 'rgba(176, 214, 198, 0.92)';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.quadraticCurveTo(sx - 12, sy + len * 0.45, sx - 18, sy + len);
+  ctx.stroke();
   ctx.restore();
-  if (state.pouring && key === 'mix') {
-    const serve = state.vessels.serve?.body;
-    if (serve) {
-      const sx = imgX + imgW * 0.72;
-      const sy = bodyTop + bodyH * 0.2;
-      const ex = serve.x + serve.w * 0.5;
-      const ey = serve.y + serve.h * 0.2;
-      ctx.strokeStyle = 'rgba(226,163,90,0.75)';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.quadraticCurveTo((sx + ex) / 2, Math.min(sy, ey) - 18, ex, ey);
-      ctx.stroke();
-    }
-  }
-  state.vessels[key] = {
-    x: drawX,
-    y,
-    w,
-    h,
-    body: { x: imgX, y: bodyTop, w: imgW, h: bodyH },
+}
+
+function paintVessel(key, x, y, w, h, label, image, layers = [], tint = 'rgba(188,214,224,0.55)', opts = {}) {
+  ctx.fillStyle = 'rgba(255,252,246,0.9)';
+  roundRect(x, y, w, h, 10);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(160,130,90,0.24)';
+  ctx.lineWidth = 1;
+  roundRect(x, y, w, h, 10);
+  ctx.stroke();
+  ctx.fillStyle = '#5a4632';
+  ctx.font = '700 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(clipText(label, w - 8), x + w / 2, y + 15);
+  ctx.textAlign = 'left';
+
+  const well = {
+    x: x + 4,
+    y: y + 20,
+    w: Math.max(12, w - 8),
+    h: Math.max(24, h - 26),
   };
-  if (lines?.length) {
-    ctx.fillStyle = '#5d6f66';
-    ctx.font = '400 10px sans-serif';
-    ctx.fillText(clipText(lines[lines.length - 1], w - 12), drawX + 6, y + h - 6);
-  }
+  ctx.fillStyle = '#f4f0e8';
+  roundRect(well.x, well.y, well.w, well.h, 10);
+  ctx.fill();
+  withCupMotion(well, vesselMotion(key), () => {
+    const drawn = pictureContain(image, well.x, well.y, well.w, well.h, 10, null, 'bottom');
+    if (!drawn) paintCupShape(well.x + 6, well.y + 6, well.w - 12, well.h - 10, tint);
+    const stage = {
+      x: well.x + well.w * 0.3,
+      y: well.y + well.h * 0.36,
+      w: well.w * 0.4,
+      h: well.h * 0.5,
+    };
+    paintFillLayers(stage.x, stage.y, stage.w, stage.h, layers, state.engine, {
+      showLine: !!opts.showLine,
+      wobble: key === 'mix' && state.blending ? 0.8 : 0,
+    });
+    paintSplash(well.x, well.y, well.w, well.h);
+    if (key === 'mix' && state.pouring) paintPourStream(well);
+  });
+  state.vessels[key] = { x, y, w, h, body: well };
 }
 
 function paintAction(engine, x, y, w, h) {
   const expected = engine.currentStep.expected;
   if (expected.type === 'addSequence' && expected.requireStir && engine.sequenceDone && !engine.stirDone) {
     paintButton(x, y, w, h, '搅拌均匀', '#1a2e28', '#fff8ee', () => {
-      kickSplash(520);
+      kickStir();
       apply(engine.stir());
     });
     return;
@@ -1041,179 +1427,357 @@ function paintAction(engine, x, y, w, h) {
   }
   if (expected.type === 'selectCup' || expected.type === 'addSequence' || expected.type === 'fillIce') {
     ctx.fillStyle = '#8a5a28';
-    ctx.font = '500 12px sans-serif';
-    ctx.fillText('右侧台面点选物料', x + 4, y + h / 2 + 4);
+    ctx.font = '600 12px sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(clipText('右侧台面点选物料', w - 8), x + 4, y + h / 2);
+    ctx.textBaseline = 'alphabetic';
   }
+}
+
+function actionIsButton(engine) {
+  const expected = engine.currentStep.expected;
+  if (expected.type === 'addSequence' && expected.requireStir && engine.sequenceDone && !engine.stirDone) return true;
+  return expected.type === 'shake' || expected.type === 'blend' || expected.type === 'pour';
+}
+
+function noteCopy(engine, w) {
+  const hasMessage = !state.dose && engine.lastMessage;
+  const error = hasMessage && engine.lastTone === 'error';
+  const message = hasMessage ? engine.lastMessage : guide(engine);
+  ctx.font = '600 12px sans-serif';
+  const lines = wrap(message, Math.max(20, w - 16)).slice(0, 2);
+  return { lines, error, noteH: lines.length > 1 ? 40 : 28 };
+}
+
+function railFrame(rail, engine) {
+  const x = rail.x + 10;
+  const w = rail.w - 20;
+  const gap = 8;
+  const actionH = actionIsButton(engine) ? 40 : 24;
+  const actionY = rail.y + rail.h - 10 - actionH;
+  let cursor = rail.y + 10;
+  const headerY = cursor;
+  cursor += 28 + gap;
+  const nameY = cursor;
+  const nameH = rail.h < 250 ? 0 : 18;
+  cursor += nameH;
+  const metaY = cursor;
+  cursor += 16 + gap;
+  const dotsY = cursor;
+  cursor += 20 + gap;
+  const note = noteCopy(engine, w);
+  const noteY = cursor;
+  cursor += note.noteH + gap;
+  const vesselY = cursor;
+  const vesselH = Math.max(40, actionY - gap - vesselY);
+  return {
+    x,
+    w,
+    headerY,
+    nameY,
+    nameH,
+    metaY,
+    dotsY,
+    noteY,
+    noteH: note.noteH,
+    noteLines: note.lines,
+    noteError: note.error,
+    vesselY,
+    vesselH,
+    actionY,
+    actionH,
+  };
+}
+
+function paintNote(x, y, w, h, lines, error) {
+  ctx.fillStyle = error ? 'rgba(196,71,58,0.12)' : '#fff4c8';
+  roundRect(x, y, w, h, 8);
+  ctx.fill();
+  ctx.strokeStyle = error ? 'rgba(196,71,58,0.35)' : 'rgba(200,160,60,0.45)';
+  ctx.lineWidth = 1;
+  roundRect(x, y, w, h, 8);
+  ctx.stroke();
+  ctx.fillStyle = error ? '#c4473a' : '#6a4e12';
+  ctx.font = '600 12px sans-serif';
+  ctx.textBaseline = 'middle';
+  const lineH = 16;
+  const block = lines.length * lineH;
+  const firstMid = y + (h - block) / 2 + lineH / 2;
+  lines.forEach((line, index) => ctx.fillText(line, x + 8, firstMid + index * lineH));
+  ctx.textBaseline = 'alphabetic';
 }
 
 function paintRail(rail, engine) {
-  ctx.fillStyle = 'rgba(255,250,243,0.94)';
-  roundRect(rail.x, rail.y, rail.w, rail.h, 16);
+  ctx.fillStyle = 'rgba(255,250,243,0.92)';
+  roundRect(rail.x, rail.y, rail.w, rail.h, 14);
   ctx.fill();
-  const x = rail.x + 12;
-  const w = rail.w - 24;
-  let y = rail.y + 12;
-  paintButton(x, y, 64, 32, '选关', '#1a2e28', '#fff8ee', goHome);
-  paintButton(x + w - 88, y, 88, 32, '丢弃重做', '#c4473a', '#fff8ee', discardCup);
-  y += 40;
-
-  const thumb = 54;
-  picture(
-    `assets/products/${engine.variant.levelId.toLowerCase()}`,
-    x,
-    y,
-    thumb,
-    thumb,
-    12,
-    CUP_COLORS[engine.cupId] || '#e2a35a',
-  );
+  const frame = railFrame(rail, engine);
+  const { x, w } = frame;
+  paintButton(x, frame.headerY, 52, 26, '选关', '#1a2e28', '#fff8ee', goHome, false, 12);
+  paintButton(x + w - 76, frame.headerY, 76, 26, '丢弃重做', '#c4473a', '#fff8ee', discardCup, false, 12);
+  if (frame.nameH) {
+    ctx.fillStyle = '#1c2a24';
+    ctx.font = '700 15px sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(clipText(engine.variant.productName, w), x, frame.nameY + frame.nameH / 2);
+    ctx.textBaseline = 'alphabetic';
+  }
   ctx.fillStyle = '#8a5a28';
   ctx.font = '600 11px sans-serif';
-  ctx.fillText(clipText(`${engine.variant.levelId} · ${engine.variant.size} · ${engine.variant.fillLineCc}cc`, w - thumb - 10), x + thumb + 10, y + 14);
-  ctx.fillStyle = '#1c2a24';
-  ctx.font = '700 16px sans-serif';
-  wrap(engine.variant.productName, w - thumb - 10).slice(0, 2).forEach((line, index) => {
-    ctx.fillText(line, x + thumb + 10, y + 36 + index * 18);
-  });
-  y += thumb + 10;
-  y = paintDots(engine, x, y, w) + 8;
+  ctx.textBaseline = 'middle';
+  const meta = frame.nameH
+    ? `${engine.variant.size} · ${engine.variant.fillLineCc}cc · ${engine.finished ? '完成' : engine.currentStep.stepName}`
+    : `${engine.variant.productName} · ${engine.variant.size}`;
+  ctx.fillText(clipText(meta, w), x, frame.metaY + 8);
+  ctx.textBaseline = 'alphabetic';
+  paintDots(engine, x, frame.dotsY, w);
+  paintNote(x, frame.noteY, w, frame.noteH, frame.noteLines, frame.noteError);
 
-  ctx.fillStyle = 'rgba(226,163,90,0.16)';
-  roundRect(x, y, w, 54, 10);
-  ctx.fill();
-  ctx.fillStyle = '#c4782c';
-  ctx.font = '600 12px sans-serif';
-  ctx.fillText(engine.finished ? '完成' : engine.currentStep.stepName, x + 10, y + 18);
-  ctx.fillStyle = '#1c2a24';
-  ctx.font = '600 13px sans-serif';
-  wrap(guide(engine), w - 20).slice(0, 2).forEach((line, index) => {
-    ctx.fillText(line, x + 10, y + 38 + index * 15);
-  });
-  y += 62;
-  y = paintToast(engine, x, y, w);
-
-  const actionH = 44;
-  const actionY = rail.y + rail.h - 10 - actionH;
-  const vesselH = Math.max(0, actionY - 8 - y);
-  if (vesselH >= 64) {
-    const gap = 8;
-    const vesselW = (w - gap) / 2;
-    const serveLayers = [...engine.baseAdded, ...(engine.poured ? engine.mixAdded : [])];
-    const mixLayers = engine.poured
-      ? []
-      : [
-          ...engine.mixAdded,
-          ...(engine.iceFilled ? [{ materialId: 'M45' }] : []),
-        ];
-    paintVessel(
-      'serve',
-      x,
-      y,
-      vesselW,
-      vesselH,
-      '出品杯',
-      'assets/vessels/serve',
-      serveLines(engine),
-      serveLayers,
-      CUP_COLORS[engine.cupId] || 'rgba(188,214,224,0.55)',
-    );
-    paintVessel(
-      'mix',
-      x + vesselW + gap,
-      y,
-      vesselW,
-      vesselH,
-      engine.variant.mixContainer,
-      mixImage(engine.variant.mixContainer),
-      mixLines(engine),
-      mixLayers,
-      'rgba(210,190,160,0.5)',
-      { showLine: true },
-    );
-  }
-  paintAction(engine, x, actionY, w, actionH);
+  const gap = 8;
+  const vesselW = (w - gap) / 2;
+  const serveLayers = [...engine.baseAdded, ...(engine.poured ? engine.mixAdded : [])];
+  const mixLayers = engine.poured
+    ? []
+    : [...engine.mixAdded, ...(engine.iceFilled ? [{ materialId: 'M45' }] : [])];
+  paintVessel(
+    'serve',
+    x,
+    frame.vesselY,
+    vesselW,
+    frame.vesselH,
+    '出品杯',
+    'assets/vessels/serve',
+    serveLayers,
+    CUP_COLORS[engine.cupId] || 'rgba(188,214,224,0.55)',
+  );
+  paintVessel(
+    'mix',
+    x + vesselW + gap,
+    frame.vesselY,
+    vesselW,
+    frame.vesselH,
+    engine.variant.mixContainer,
+    mixImage(engine.variant.mixContainer),
+    mixLayers,
+    'rgba(210,190,160,0.5)',
+    { showLine: true },
+  );
+  paintAction(engine, x, frame.actionY, w, frame.actionH);
 }
 
-function paintBin(x, y, w, h, mat, { current, done, selected, onTap }) {
-  ctx.fillStyle = current ? '#1a2e28' : '#fffdf8';
-  roundRect(x, y, w, h, 12);
+function panGrid(innerW, count, kind) {
+  const gap = 5;
+  const target = innerW >= 420 ? 62 : 54;
+  let cols = Math.max(1, Math.floor((innerW + gap) / (target + gap)));
+  cols = Math.min(cols, Math.max(1, count));
+  if (kind === 'cup') cols = Math.min(3, count);
+  const maxW = kind === 'cup' ? 68 : 74;
+  const panW = Math.min(maxW, (innerW - gap * (cols - 1)) / cols);
+  const aspect = kind === 'cup' ? 1.12 : kind === 'ice' ? 1.2 : kind === 'liquid' ? 1.32 : 1.45;
+  const shellH = panW / aspect;
+  return { cols, gap, panW, shellH, cellH: shellH + 16 };
+}
+
+function paintBin(x, y, w, shellH, mat, opts) {
+  const { kind, current, done, selected, onTap, paint = true, hits = false, frozen = false } = opts;
+  if (paint) paintBinFace(x, y, w, shellH, mat, { kind, current, done, selected, frozen });
+  if (!hits) return;
+  state.binPos[mat.id] = { x, y: y - state.scroll, w, h: shellH };
+  hit(x, y, w, shellH + 16, onTap, true);
+}
+
+function paintBinFace(x, y, w, shellH, mat, { kind, current, done, selected, frozen }) {
+  const now = Date.now();
+  const pressed = !frozen && state.pressId === mat.id && now < state.pressUntil && state.pressStart;
+  const scale = pressed ? sampleMotion(SCOOP_KEYS, (now - state.pressStart) / 450).s : 1;
+  const color = MAT_COLORS[mat.id] || CUP_COLORS[mat.id] || '#c5d0d8';
+  ctx.save();
+  if (done) ctx.globalAlpha = 0.52;
+  ctx.save();
+  ctx.translate(x + w / 2, y + shellH / 2);
+  ctx.scale(scale, scale);
+  ctx.translate(-(x + w / 2), -(y + shellH / 2));
+  const metal = ctx.createLinearGradient(x, y, x + w, y + shellH);
+  metal.addColorStop(0, '#ffffff');
+  metal.addColorStop(0.38, '#d5dee6');
+  metal.addColorStop(0.78, '#a7b3be');
+  metal.addColorStop(1, '#7d8a96');
+  ctx.fillStyle = metal;
+  roundRect(x, y, w, shellH, 5);
   ctx.fill();
+  ctx.strokeStyle = 'rgba(96,112,126,0.8)';
+  ctx.lineWidth = 1;
+  roundRect(x, y, w, shellH, 5);
+  ctx.stroke();
+  const wx = x + w * 0.07;
+  const wy = y + shellH * 0.1;
+  const ww = w * 0.86;
+  const wh = shellH * 0.76;
+  ctx.save();
+  roundRect(wx, wy, ww, wh, 3);
+  ctx.clip();
+  if (kind === 'ice') {
+    const ice = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+    ice.addColorStop(0, '#f7fdff');
+    ice.addColorStop(1, '#8ec8d8');
+    ctx.fillStyle = ice;
+  } else if (kind === 'liquid') {
+    const liquid = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+    liquid.addColorStop(0, '#ffffff');
+    liquid.addColorStop(1, color);
+    ctx.fillStyle = liquid;
+  } else {
+    ctx.fillStyle = color;
+  }
+  ctx.fillRect(wx, wy, ww, wh);
+  pictureCover(`assets/materials/${mat.id}`, wx, wy, ww, wh, 0);
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  ctx.fillRect(wx, wy, ww, 3);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,0.62)';
+  roundRect(x + 1.5, y + 1.5, w - 3, shellH - 3, 4);
+  ctx.stroke();
   if (current || selected) {
-    ctx.strokeStyle = current ? '#e2a35a' : '#2f8f62';
-    ctx.lineWidth = current ? 3 : 2;
-    roundRect(x, y, w, h, 12);
+    ctx.strokeStyle = '#14c8b4';
+    ctx.lineWidth = 2;
+    roundRect(x - 1.5, y - 1.5, w + 3, shellH + 3, 6);
     ctx.stroke();
   }
-  const thumb = h - 16;
-  picture(
-    `assets/materials/${mat.id}`,
-    x + 8,
-    y + 8,
-    thumb,
-    thumb,
-    8,
-    MAT_COLORS[mat.id] || CUP_COLORS[mat.id] || '#d7c3a2',
-  );
-  ctx.fillStyle = current ? '#fff8ee' : '#1c2a24';
-  ctx.font = '600 14px sans-serif';
-  const nameX = x + h;
-  ctx.fillText(clipText(shownName(mat.id, mat.name), w - h - (done ? 40 : 16)), nameX, y + h / 2 + 5);
-  if (done) {
-    ctx.fillStyle = current ? '#d7f5e4' : '#2f8f62';
-    ctx.font = '600 12px sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText('已加', x + w - 10, y + h / 2 + 4);
-    ctx.textAlign = 'left';
-  }
-  state.binPos[mat.id] = {
-    x,
-    y: y - state.scroll,
-    w,
-    h,
-  };
-  hit(x, y, w, h, onTap, true);
+  ctx.restore();
+  const label = shownName(mat.id, mat.name);
+  const ly = y + shellH + 2;
+  ctx.fillStyle = '#fff';
+  roundRect(x, ly, w, 13, 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+  ctx.lineWidth = 1;
+  roundRect(x, ly, w, 13, 2);
+  ctx.stroke();
+  ctx.fillStyle = '#1a1a1a';
+  ctx.font = '600 9px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(clipText(done ? `${label} ✓` : label, w - 2), x + w / 2, ly + 10);
+  ctx.textAlign = 'left';
+  ctx.restore();
 }
 
-function walkDeck(deck, engine, draw) {
-  const cols = deck.w >= 280 ? 2 : 1;
-  const gap = BIN_GAP;
-  const bh = BIN_H;
-  const bw = (deck.w - gap * (cols - 1)) / cols;
-  let y = deck.y + 8;
+function walkDeck(deck, engine, { paint = false, hits = false, frozen = false } = {}) {
+  const pad = 8;
+  const innerX = deck.x + pad;
+  const innerW = Math.max(40, deck.w - pad * 2);
+  let y = deck.y + 6;
   let focus = null;
   const activeId = currentMatId(engine);
-  deckGroups().forEach(([title, rows, isCup]) => {
+  deckGroups().forEach((group) => {
+    const rows = group.rows;
     if (!rows.length) return;
-    if (draw) {
-      ctx.fillStyle = '#8a5a28';
-      ctx.font = '600 13px sans-serif';
-      ctx.fillText(title, deck.x + 4, y + 14);
+    const grid = panGrid(innerW - 10, rows.length, group.kind);
+    const rowCount = Math.ceil(rows.length / grid.cols);
+    const trayH = 8 + rowCount * grid.cellH + Math.max(0, rowCount - 1) * grid.gap;
+    const headH = 16;
+    if (paint) {
+      ctx.fillStyle = '#5a4a38';
+      ctx.font = '700 11px sans-serif';
+      ctx.fillText(group.title, innerX, y + 11);
+      ctx.fillStyle = '#8a7355';
+      ctx.font = '400 10px sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(group.tip, innerX + innerW, y + 11);
+      ctx.textAlign = 'left';
+      const trayY = y + headH;
+      const tray = ctx.createLinearGradient(0, trayY, 0, trayY + trayH);
+      tray.addColorStop(0, '#f7f1e8');
+      tray.addColorStop(1, '#e7ddd0');
+      ctx.fillStyle = tray;
+      roundRect(innerX, trayY, innerW, trayH, 8);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(170,145,110,0.32)';
+      ctx.lineWidth = 1;
+      roundRect(innerX, trayY, innerW, trayH, 8);
+      ctx.stroke();
     }
-    y += 24;
+    const originY = y + headH + 4;
     rows.forEach((mat, index) => {
-      const col = index % cols;
-      const row = Math.floor(index / cols);
-      const bx = deck.x + col * (bw + gap);
-      const by = y + row * (bh + gap);
+      const col = index % grid.cols;
+      const row = Math.floor(index / grid.cols);
+      const bx = innerX + 5 + col * (grid.panW + grid.gap);
+      const by = originY + row * (grid.cellH + grid.gap);
       if (mat.id === activeId) focus = by;
-      if (!draw) return;
-      paintBin(bx, by, bw, bh, mat, {
+      if (!paint && !hits) return;
+      paintBin(bx, by, grid.panW, grid.shellH, mat, {
+        kind: group.kind,
         current: mat.id === activeId,
-        done: !isCup && matDone(engine, mat.id),
-        selected: isCup && engine.cupId === mat.id,
-        onTap: isCup
+        done: !group.isCup && matDone(engine, mat.id),
+        selected: group.isCup && engine.cupId === mat.id,
+        paint,
+        hits,
+        frozen,
+        onTap: group.isCup
           ? () => apply(engine.selectCup(mat.id), { matId: mat.id, toMixer: false })
           : () => onMaterial(mat.id),
       });
     });
-    y += Math.ceil(rows.length / cols) * (bh + gap) + 8;
+    y += headH + trayH + 8;
   });
   return { focus, contentBottom: y };
 }
 
+function deckSignature(deck, engine) {
+  const added = [
+    ...engine.baseAdded.map((item) => item.materialId),
+    ...engine.mixAdded.map((item) => item.materialId),
+    engine.iceFilled ? 'ice' : '',
+    engine.cupId || '',
+  ].join(',');
+  return [
+    deck.x,
+    deck.y,
+    deck.w,
+    engine.stepIndex,
+    engine.itemIndex,
+    engine.finished ? 1 : 0,
+    added,
+    assetEpoch,
+  ].join(':');
+}
+
+function ensureDeckCache(deck, engine, contentH) {
+  const dpr = Math.min(view.pixelRatio || 2, 2);
+  const cssH = Math.max(1, Math.ceil(contentH));
+  const key = `${deckSignature(deck, engine)}:${cssH}:${dpr}`;
+  if (deckCache && deckCache.key === key && deckCanvas) return true;
+  try {
+    if (!deckCanvas) deckCanvas = wx.createCanvas();
+    deckCanvas.width = Math.max(1, Math.ceil(deck.w * dpr));
+    deckCanvas.height = Math.max(1, Math.ceil(cssH * dpr));
+    const layerCtx = deckCanvas.getContext('2d');
+    const previous = ctx;
+    ctx = layerCtx;
+    try {
+      layerCtx.setTransform(dpr, 0, 0, dpr, -deck.x * dpr, -deck.y * dpr);
+      layerCtx.clearRect(deck.x, deck.y, deck.w, cssH);
+      walkDeck(deck, engine, { paint: true, frozen: true });
+    } finally {
+      ctx = previous;
+    }
+    deckCache = { key, dpr, cssH };
+    return true;
+  } catch (error) {
+    deckCache = null;
+    return false;
+  }
+}
+
 function paintDeck(deck, engine) {
   state.deck = deck;
-  const preview = walkDeck(deck, engine, false);
+  ctx.fillStyle = 'rgba(232, 220, 204, 0.38)';
+  roundRect(deck.x, deck.y, deck.w, deck.h, 12);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(160,130,90,0.35)';
+  ctx.lineWidth = 1;
+  roundRect(deck.x, deck.y, deck.w, deck.h, 12);
+  ctx.stroke();
+  const preview = walkDeck(deck, engine);
   state.scrollMax = Math.max(0, preview.contentBottom + 12 - (deck.y + deck.h));
   const token = `${engine.stepIndex}:${engine.itemIndex}:${engine.stirDone}:${engine.iceFilled}:${engine.finished}`;
   if (token !== state.focusToken) {
@@ -1227,13 +1791,34 @@ function paintDeck(deck, engine) {
   }
   if (state.scroll > state.scrollMax) state.scroll = state.scrollMax;
 
+  const contentH = Math.max(deck.h, preview.contentBottom - deck.y + 16);
+  const cached = ensureDeckCache(deck, engine, contentH);
   ctx.save();
   ctx.beginPath();
   ctx.rect(deck.x, deck.y, deck.w, deck.h);
   ctx.clip();
-  ctx.translate(0, -state.scroll);
-  walkDeck(deck, engine, true);
+  if (cached) {
+    const dpr = deckCache.dpr;
+    const visible = Math.min(deck.h, deckCache.cssH - state.scroll);
+    if (visible > 0) {
+      ctx.drawImage(
+        deckCanvas,
+        0,
+        state.scroll * dpr,
+        deck.w * dpr,
+        visible * dpr,
+        deck.x,
+        deck.y,
+        deck.w,
+        visible,
+      );
+    }
+  } else {
+    ctx.translate(0, -state.scroll);
+    walkDeck(deck, engine, { paint: true, hits: false });
+  }
   ctx.restore();
+  walkDeck(deck, engine, { hits: true });
 
   if (state.scrollMax > 12 && state.scroll < 8) {
     ctx.fillStyle = 'rgba(28,42,36,0.62)';
@@ -1453,38 +2038,36 @@ function paintFx() {
   state.fx.forEach((item) => {
     const t = clamp((now - item.t0) / item.dur, 0, 1);
     if (item.type === 'spark') {
-      const px = item.x + item.dx * t;
-      const py = item.y + item.dy * t;
-      ctx.globalAlpha = 1 - t;
+      const ease = smoothstep(t);
+      const px = item.x + item.dx * ease;
+      const py = item.y + item.dy * ease;
+      ctx.globalAlpha = 1 - ease;
       ctx.beginPath();
       ctx.fillStyle = item.color;
-      ctx.arc(px, py, 3 * (1 - t * 0.5), 0, Math.PI * 2);
+      ctx.arc(px, py, 3.2 * (1 - ease * 0.45), 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
       return;
     }
     if (item.type === 'fly') {
-      const ease = 1 - (1 - t) ** 3;
+      const ease = flyEase(t);
+      if (t > 0.92) landFly(item);
       const px = item.x0 + (item.x1 - item.x0) * ease;
-      const py = item.y0 + (item.y1 - item.y0) * ease - Math.sin(Math.PI * t) * 36;
-      const size = 18;
-      picture(
-        `assets/materials/${item.matId}`,
-        px - size / 2,
-        py - size / 2,
-        size,
-        size,
-        6,
-        item.color,
-      );
-      if (t > 0.85) {
-        ctx.globalAlpha = (1 - t) / 0.15;
-        ctx.beginPath();
-        ctx.fillStyle = item.color;
-        ctx.arc(item.x1, item.y1, 10, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-      }
+      const py = item.y0 + (item.y1 - item.y0) * ease - Math.sin(Math.PI * ease) * 36;
+      const scale = 1 - ease * 0.16;
+      const alpha = t < 0.08 ? t / 0.08 : 1;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate((-18 * ease * Math.PI) / 180);
+      ctx.scale(scale, scale);
+      ctx.globalAlpha = Math.max(0.2, alpha);
+      ctx.fillStyle = 'rgba(20,16,12,0.18)';
+      ctx.beginPath();
+      ctx.ellipse(0, 24, 14, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      picture(`assets/tools/${item.tool}`, -20, -22, 40, 40, 8);
+      picture(`assets/materials/${item.matId}`, -2, -4, 26, 26, 8, item.color);
+      ctx.restore();
     }
   });
 }
@@ -1493,7 +2076,9 @@ function paintPlay() {
   const engine = state.engine;
   const boxes = layout();
   state.binPos = {};
-  paintBackground('assets/bg/counter');
+  paintPhoto('assets/bg/counter');
+  ctx.fillStyle = 'rgba(243, 232, 214, 0.28)';
+  ctx.fillRect(0, 0, view.width, view.height);
   paintRail(boxes.rail, engine);
   paintDeck(boxes.deck, engine);
   paintFx();
@@ -1518,6 +2103,19 @@ function render() {
     renderQueued = false;
     render();
   }
+}
+
+function scheduleRender() {
+  if (rendering) {
+    renderQueued = true;
+    return;
+  }
+  if (renderScheduled) return;
+  renderScheduled = true;
+  requestFrame(() => {
+    renderScheduled = false;
+    render();
+  });
 }
 
 function setSliderFromX(x) {
@@ -1582,7 +2180,7 @@ wx.onTouchMove((event) => {
   if (Math.abs(point.x - gesture.x) + Math.abs(point.y - gesture.y) > 4) gesture.moved = true;
   if (gesture.slider) {
     setSliderFromX(point.x);
-    render();
+    scheduleRender();
     gesture.lastY = point.y;
     gesture.lastT = now;
     return;
@@ -1591,7 +2189,7 @@ wx.onTouchMove((event) => {
     gesture.scrolling = true;
     gesture.velocity = (-dy / dt) * 16;
     state.scroll = clamp(gesture.scroll0 + (gesture.y - point.y), 0, state.scrollMax);
-    render();
+    scheduleRender();
   }
   gesture.lastY = point.y;
   gesture.lastT = now;
