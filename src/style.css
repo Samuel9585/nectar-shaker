@@ -2381,36 +2381,51 @@ body:has(.shell.store),
   min-height: 210px;
   margin: 0;
   border-radius: 12px;
+  background: linear-gradient(180deg, #f7f4ee 0%, #e7e2d6 100%);
 }
 
-.rail-vessels .fill-stage {
-  left: 16%;
-  right: 16%;
-  top: 28%;
-  bottom: 10%;
+/* 两侧容器同框高；照片底部对齐，背景一起铺进卡片 */
+.rail-vessels .vessel-photo,
+.rail-vessels .shaker-visual .vessel-photo {
+  object-fit: contain;
+  object-position: center bottom;
+  transform: none;
 }
 
-.rail-vessels .shaker-visual .fill-stage {
-  left: 22%;
-  right: 22%;
-  top: 40%;
-  bottom: 9%;
+/* 叠层区同宽同高；小料块高度固定一致 */
+.rail-vessels .fill-stage,
+.rail-vessels .shaker-visual .fill-stage,
+.rail-vessels .vessel.serve .fill-stage {
+  left: 32%;
+  right: 32%;
+  top: 38%;
+  bottom: 12%;
+  overflow: hidden;
 }
 
 .rail-vessels .layer,
 .rail-vessels .ice {
-  font-size: 0.72rem;
+  flex: 0 0 22px;
+  height: 22px;
+  min-height: 22px;
+  max-height: 22px;
+  font-size: 0.68rem;
   font-weight: 700;
-  line-height: 1.15;
-  padding: 4px 5px;
+  line-height: 1.1;
+  padding: 1px 4px;
+  box-sizing: border-box;
 }
 
 .rail-vessels .fill[data-count='4'] .layer,
 .rail-vessels .fill[data-count='4'] .ice,
 .rail-vessels .fill[data-count='5'] .layer,
 .rail-vessels .fill[data-count='5'] .ice {
-  font-size: 0.58rem;
-  padding: 2px 4px;
+  flex-basis: 18px;
+  height: 18px;
+  min-height: 18px;
+  max-height: 18px;
+  font-size: 0.56rem;
+  padding: 1px 3px;
 }
 
 .rail-vessels .fill[data-count='6'] .layer,
@@ -2427,35 +2442,17 @@ body:has(.shell.store),
 .rail-vessels .fill[data-count='11'] .ice,
 .rail-vessels .fill[data-count='12'] .layer,
 .rail-vessels .fill[data-count='12'] .ice {
-  font-size: 0.48rem;
-  padding: 1px 3px;
-}
-
-/* 出品杯照片与叠层共用同一比例，层都落在杯口以下、杯壁以内 */
-.vessel.serve .cup-visual,
-.rail-vessels .vessel.serve .cup-visual {
-  width: min(100%, 158px);
+  flex: 1 1 0;
   height: auto;
   min-height: 0;
-  aspect-ratio: 280 / 373;
-  margin-inline: auto;
-}
-
-.vessel.serve .fill-stage,
-.rail-vessels .vessel.serve .fill-stage {
-  left: 34%;
-  right: 34%;
-  /* 与雪克杯叠层区高度接近，单层 max-height:30% 时块高一致 */
-  top: 32%;
-  bottom: 17%;
-  overflow: hidden;
+  max-height: none;
+  font-size: 0.48rem;
+  padding: 0 2px;
 }
 
 .vessel.serve .fill {
   overflow: hidden;
 }
-
-/* 出品杯小料层高与雪克杯共用 .layer / data-count 规则，不再单独加高 */
 
 .rail-controls {
   display: flex;
