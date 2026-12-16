@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "optimize:images": "node scripts/optimize-images.mjs"
+    "optimize:images": "node scripts/optimize-images.mjs",
+    "minigame:sync": "node scripts/sync-minigame.mjs"
   },
   "devDependencies": {
     "sharp": "^0.35.6",

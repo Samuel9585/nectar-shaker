@@ -1,0 +1,34 @@
+/**
+ * 把 H5 的规则和配方同步进微信小游戏目录。
+ * 小游戏工程不能引用自己文件夹以外的文件，所以这里做一份副本。
+ * 源文件仍是 src/engine.js 和 config/game-config.json，H5 页面不改。
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const out = path.join(root, 'minigame');
+
+function copyFile(from, to) {
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(from, to);
+}
+
+copyFile(path.join(root, 'src/engine.js'), path.join(out, 'js/engine.js'));
+
+const config = fs.readFileSync(path.join(root, 'config/game-config.json'), 'utf8');
+fs.mkdirSync(path.join(out, 'config'), { recursive: true });
+fs.writeFileSync(
+  path.join(out, 'config/game-config.js'),
+  `// 由 scripts/sync-minigame.mjs 从 config/game-config.json 生成，不要手改。\nexport default ${config.trimEnd()};\n`,
+);
+
+for (const name of ['g01.webp', 'g02.webp']) {
+  copyFile(
+    path.join(root, 'public/assets/products', name),
+    path.join(out, 'assets/products', name),
+  );
+}
+
+console.log('minigame shared files synced');
