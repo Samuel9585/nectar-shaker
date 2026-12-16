@@ -26,6 +26,55 @@ const view = {
 };
 
 const PAN_LABEL = { M05: '金桔一半', M62: '1/4柠檬' };
+const CUP_COLORS = { M46: '#9fd6e8', M47: '#f2c97d', M48: '#d4a5ff' };
+const MAT_COLORS = {
+  M02: '#f5f0d8',
+  M05: '#ffb347',
+  M09: '#b85cff',
+  M23: '#5c3310',
+  M31: '#e8c36a',
+  M32: '#c6e8a0',
+  M34: '#a8d4ff',
+  M35: '#ffd24a',
+  M44: '#6b2d8b',
+  M45: '#dff6ff',
+  M50: '#6b3a1f',
+  M51: '#e6d9c4',
+  M52: '#c4a882',
+  M53: '#f4efe6',
+  M54: '#b8926a',
+  M55: '#e8c98a',
+  M56: '#6b3a2a',
+  M57: '#ffd7a8',
+  M58: '#f0e0c8',
+  M59: '#3a3a3a',
+  M60: '#6b1f1f',
+  M61: '#e85a3a',
+  M62: '#ffe566',
+  M63: '#2a2a2a',
+  M64: '#d8cbb2',
+  M65: '#d9c4a0',
+  M66: '#d9c3a0',
+  M67: '#fffaf0',
+  M68: '#f0d9a8',
+  M69: '#e8c98a',
+  M70: '#ffb84d',
+  M71: '#ffc85c',
+  M72: '#ff5a7a',
+  M73: '#d4b48a',
+  M74: '#8b0a2a',
+  M75: '#c9a06a',
+  M76: '#f0e8d8',
+  M77: '#5a2030',
+  M78: '#f2e6d8',
+  M79: '#ffb84d',
+  M80: '#e0d4a8',
+  M81: '#efe0d0',
+  M82: '#f0dcc0',
+  M83: '#7cbc40',
+  M84: '#f09418',
+  M85: '#e8b860',
+};
 const ZONES = [
   ['teaBarrel', '茶桶'],
   ['ambientShelf', '常温货架'],
@@ -33,14 +82,14 @@ const ZONES = [
   ['coldLiquid', '冷藏液体'],
   ['fillZone', '定容'],
 ];
-const BIN_H = 56;
+const BIN_H = 58;
 const BIN_GAP = 8;
 
 const products = [...new Map(config.variants.map((item) => [item.levelId, item])).values()].map((item) => ({
   id: item.levelId,
   name: item.productName,
   tip: item.levelId === 'G01' ? '摇雪克 · 点一下计满' : '冰沙机 · 1 档打碎',
-  image: `assets/products/${item.levelId.toLowerCase()}.webp`,
+  image: `assets/products/${item.levelId.toLowerCase()}`,
   sizes: config.variants.filter((size) => size.levelId === item.levelId),
 }));
 
@@ -55,6 +104,7 @@ const state = {
   deck: null,
   scroll: 0,
   scrollMax: 0,
+  scrollVel: 0,
   dose: null,
   doseError: '',
   sliderValue: null,
@@ -70,6 +120,7 @@ let gesture = null;
 let shakeQueued = false;
 let rendering = false;
 let renderQueued = false;
+let inertiaRaf = null;
 
 function measure() {
   const info = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync();
@@ -120,33 +171,83 @@ function hits(button, x, y) {
   return x >= button.x && x <= button.x + button.w && by >= button.y && by <= button.y + button.h;
 }
 
+function assetKey(src) {
+  return String(src || '')
+    .replace(/^\.\//, '')
+    .replace(/^\//, '')
+    .replace(/\.(webp|jpg|jpeg|png)$/i, '');
+}
+
+function assetCandidates(key) {
+  const clean = assetKey(key);
+  return [
+    `/${clean}.jpg`,
+    `/${clean}.webp`,
+    `${clean}.jpg`,
+    `${clean}.webp`,
+    `./${clean}.jpg`,
+    `./${clean}.webp`,
+  ];
+}
+
 function readyImage(src) {
   if (!src) return null;
-  let record = images[src];
+  const key = assetKey(src);
+  let record = images[key];
   if (!record) {
-    const img = wx.createImage();
-    record = { img, ready: false };
-    images[src] = record;
-    img.onload = () => {
-      record.ready = true;
-      render();
+    record = { img: null, ready: false, failed: false, index: 0 };
+    images[key] = record;
+    const tryNext = () => {
+      const list = assetCandidates(key);
+      if (record.index >= list.length) {
+        record.failed = true;
+        return;
+      }
+      const img = wx.createImage();
+      record.img = img;
+      const path = list[record.index++];
+      img.onload = () => {
+        record.ready = true;
+        render();
+      };
+      img.onerror = tryNext;
+      img.src = path;
     };
-    img.onerror = () => {
-      record.failed = true;
-    };
-    img.src = src;
+    tryNext();
   }
   return record.ready ? record.img : null;
 }
 
-function picture(src, x, y, w, h, radius) {
+function preload(src) {
+  readyImage(src);
+}
+
+function picture(src, x, y, w, h, radius, fallback) {
+  if (w <= 0 || h <= 0) return;
   const img = readyImage(src);
-  if (!img || w <= 0 || h <= 0) return;
-  ctx.save();
+  if (img) {
+    ctx.save();
+    roundRect(x, y, w, h, radius);
+    ctx.clip();
+    ctx.drawImage(img, x, y, w, h);
+    ctx.restore();
+    return;
+  }
+  if (!fallback) return;
+  ctx.fillStyle = fallback;
   roundRect(x, y, w, h, radius);
-  ctx.clip();
-  ctx.drawImage(img, x, y, w, h);
-  ctx.restore();
+  ctx.fill();
+}
+
+function warmAssets() {
+  preload('assets/bg/home-store');
+  preload('assets/bg/counter');
+  preload('assets/vessels/serve');
+  preload('assets/vessels/shaker');
+  preload('assets/vessels/blender');
+  products.forEach((product) => preload(product.image));
+  cups.forEach((cup) => preload(`assets/materials/${cup.id}`));
+  shelf.slice(0, 24).forEach((mat) => preload(`assets/materials/${mat.id}`));
 }
 
 function clipText(text, max) {
@@ -180,15 +281,47 @@ function paintBackground(src) {
     const dw = img.width * scale;
     const dh = img.height * scale;
     ctx.drawImage(img, (view.width - dw) / 2, (view.height - dh) / 2, dw, dh);
-    ctx.fillStyle = 'rgba(255, 244, 230, 0.78)';
+    ctx.fillStyle = 'rgba(255, 244, 230, 0.72)';
     ctx.fillRect(0, 0, view.width, view.height);
     return;
   }
-  const sky = ctx.createLinearGradient(0, 0, 0, view.height);
+  const sky = ctx.createLinearGradient(0, 0, view.width, view.height);
   sky.addColorStop(0, '#fff6ea');
-  sky.addColorStop(1, '#f3d2a4');
+  sky.addColorStop(0.55, '#f6dfb8');
+  sky.addColorStop(1, '#e8c48a');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, view.width, view.height);
+}
+
+function stopInertia() {
+  state.scrollVel = 0;
+  if (inertiaRaf != null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(inertiaRaf);
+  }
+  inertiaRaf = null;
+}
+
+function tickInertia() {
+  inertiaRaf = null;
+  if (Math.abs(state.scrollVel) < 0.2) {
+    state.scrollVel = 0;
+    return;
+  }
+  state.scroll = clamp(state.scroll + state.scrollVel, 0, state.scrollMax);
+  state.scrollVel *= 0.9;
+  if (state.scroll <= 0 || state.scroll >= state.scrollMax) state.scrollVel = 0;
+  render();
+  if (Math.abs(state.scrollVel) >= 0.2) inertiaRaf = requestFrame(tickInertia);
+}
+
+function startInertia(velocity) {
+  stopInertia();
+  state.scrollVel = clamp(velocity, -48, 48);
+  if (Math.abs(state.scrollVel) < 0.8) {
+    state.scrollVel = 0;
+    return;
+  }
+  inertiaRaf = requestFrame(tickInertia);
 }
 
 function paintButton(x, y, w, h, label, fill, color, onTap, scroll = false) {
@@ -263,6 +396,7 @@ function closeDose() {
 
 function goHome() {
   leaveBlend();
+  stopInertia();
   closeDose();
   state.engine = null;
   state.screen = 'home';
@@ -273,17 +407,21 @@ function goHome() {
 
 function startLevel(levelId, size) {
   leaveBlend();
+  stopInertia();
   closeDose();
   state.engine = new DrinkGameEngine(config, levelId, size);
   state.screen = 'play';
   state.scroll = 0;
   state.focusToken = '';
   state.shakeUntil = 0;
+  cups.forEach((cup) => preload(`assets/materials/${cup.id}`));
+  shelf.forEach((mat) => preload(`assets/materials/${mat.id}`));
 }
 
 function discardCup() {
   if (!state.engine) return;
   leaveBlend();
+  stopInertia();
   state.engine.discard();
   closeDose();
   state.scroll = 0;
@@ -442,7 +580,7 @@ function mixLines(engine) {
 }
 
 function mixImage(container) {
-  return container === '冰沙杯' ? 'assets/vessels/blender.webp' : 'assets/vessels/shaker.webp';
+  return container === '冰沙杯' ? 'assets/vessels/blender' : 'assets/vessels/shaker';
 }
 
 function layout() {
@@ -465,7 +603,7 @@ function layout() {
 }
 
 function paintHome() {
-  paintBackground('assets/bg/home-store.webp');
+  paintBackground('assets/bg/home-store');
   const left = view.left + 20;
   const top = view.top + 16;
   ctx.fillStyle = '#c4782c';
@@ -542,18 +680,52 @@ function paintToast(engine, x, y, w) {
   return y + 36;
 }
 
-function paintVessel(x, y, w, h, label, image, lines) {
+function paintCupShape(x, y, w, h, tint) {
+  const top = y + 4;
+  const bottom = y + h - 4;
+  const topInset = w * 0.08;
+  const bottomInset = w * 0.18;
+  ctx.beginPath();
+  ctx.moveTo(x + topInset, top);
+  ctx.lineTo(x + w - topInset, top);
+  ctx.lineTo(x + w - bottomInset, bottom);
+  ctx.lineTo(x + bottomInset, bottom);
+  ctx.closePath();
+  ctx.fillStyle = tint;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(28,42,36,0.18)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+function paintFillLayers(x, y, w, h, rows) {
+  if (!rows.length) return;
+  const usable = Math.max(12, h - 8);
+  const layerH = Math.min(14, usable / Math.max(rows.length, 1));
+  rows.slice(-Math.floor(usable / layerH)).forEach((row, index, list) => {
+    const ly = y + h - 4 - (list.length - index) * layerH;
+    ctx.fillStyle = MAT_COLORS[row.materialId] || CUP_COLORS[row.materialId] || '#e2a35a';
+    roundRect(x + 10, ly, w - 20, layerH - 2, 4);
+    ctx.fill();
+  });
+}
+
+function paintVessel(x, y, w, h, label, image, lines, layers = [], tint = 'rgba(188,214,224,0.55)') {
   ctx.fillStyle = 'rgba(255,252,247,0.96)';
   roundRect(x, y, w, h, 12);
   ctx.fill();
   ctx.fillStyle = '#8a5a28';
   ctx.font = '600 12px sans-serif';
   ctx.fillText(clipText(label, w - 16), x + 8, y + 15);
-  const textLines = lines.slice(h < 88 ? -1 : -2);
+  const textLines = lines.slice(h < 100 ? -1 : -2);
   const textH = textLines.length * 13 + 4;
-  const imgH = Math.max(18, h - 24 - textH);
-  const imgW = Math.min(w - 16, imgH);
-  picture(image, x + (w - imgW) / 2, y + 20, imgW, imgH, 8);
+  const bodyTop = y + 20;
+  const bodyH = Math.max(28, h - 24 - textH);
+  const imgW = Math.min(w - 16, bodyH);
+  const imgX = x + (w - imgW) / 2;
+  paintCupShape(imgX, bodyTop, imgW, bodyH, tint);
+  picture(image, imgX, bodyTop, imgW, bodyH, 8);
+  paintFillLayers(imgX, bodyTop, imgW, bodyH, layers);
   ctx.fillStyle = '#1c2a24';
   ctx.font = '400 11px sans-serif';
   textLines.forEach((line, index) => {
@@ -607,15 +779,15 @@ function paintAction(engine, x, y, w, h) {
     );
     return;
   }
-  ctx.fillStyle = '#5d6f66';
-  ctx.font = '400 13px sans-serif';
-  wrap(guide(engine), w).slice(0, 2).forEach((line, index) => {
-    ctx.fillText(line, x, y + 18 + index * 18);
-  });
+  if (expected.type === 'selectCup' || expected.type === 'addSequence' || expected.type === 'fillIce') {
+    ctx.fillStyle = '#8a5a28';
+    ctx.font = '500 12px sans-serif';
+    ctx.fillText('右侧台面点选物料', x + 4, y + h / 2 + 4);
+  }
 }
 
 function paintRail(rail, engine) {
-  ctx.fillStyle = 'rgba(255,250,243,0.92)';
+  ctx.fillStyle = 'rgba(255,250,243,0.94)';
   roundRect(rail.x, rail.y, rail.w, rail.h, 16);
   ctx.fill();
   const x = rail.x + 12;
@@ -624,28 +796,66 @@ function paintRail(rail, engine) {
   paintButton(x, y, 64, 32, '选关', '#1a2e28', '#fff8ee', goHome);
   paintButton(x + w - 88, y, 88, 32, '丢弃重做', '#c4473a', '#fff8ee', discardCup);
   y += 40;
+
+  const thumb = 54;
+  picture(
+    `assets/products/${engine.variant.levelId.toLowerCase()}`,
+    x,
+    y,
+    thumb,
+    thumb,
+    12,
+    CUP_COLORS[engine.cupId] || '#e2a35a',
+  );
   ctx.fillStyle = '#8a5a28';
-  ctx.font = '600 12px sans-serif';
-  ctx.fillText(clipText(`${engine.variant.levelId} · ${engine.variant.size} · ${engine.variant.fillLineCc}cc`, w), x, y);
-  y += 16;
+  ctx.font = '600 11px sans-serif';
+  ctx.fillText(clipText(`${engine.variant.levelId} · ${engine.variant.size} · ${engine.variant.fillLineCc}cc`, w - thumb - 10), x + thumb + 10, y + 14);
   ctx.fillStyle = '#1c2a24';
-  ctx.font = '700 18px sans-serif';
-  ctx.fillText(clipText(engine.variant.productName, w), x, y);
-  y += 8;
-  y = paintDots(engine, x, y, w) + 6;
+  ctx.font = '700 16px sans-serif';
+  wrap(engine.variant.productName, w - thumb - 10).slice(0, 2).forEach((line, index) => {
+    ctx.fillText(line, x + thumb + 10, y + 36 + index * 18);
+  });
+  y += thumb + 10;
+  y = paintDots(engine, x, y, w) + 8;
+
+  ctx.fillStyle = 'rgba(226,163,90,0.16)';
+  roundRect(x, y, w, 54, 10);
+  ctx.fill();
   ctx.fillStyle = '#c4782c';
+  ctx.font = '600 12px sans-serif';
+  ctx.fillText(engine.finished ? '完成' : engine.currentStep.stepName, x + 10, y + 18);
+  ctx.fillStyle = '#1c2a24';
   ctx.font = '600 13px sans-serif';
-  ctx.fillText(engine.finished ? '完成' : engine.currentStep.stepName, x, y + 12);
-  y += 20;
+  wrap(guide(engine), w - 20).slice(0, 2).forEach((line, index) => {
+    ctx.fillText(line, x + 10, y + 38 + index * 15);
+  });
+  y += 62;
   y = paintToast(engine, x, y, w);
 
   const actionH = 44;
   const actionY = rail.y + rail.h - 10 - actionH;
-  const vesselH = actionY - 6 - y;
-  if (vesselH >= 56) {
+  const vesselH = Math.max(0, actionY - 8 - y);
+  if (vesselH >= 64) {
     const gap = 8;
     const vesselW = (w - gap) / 2;
-    paintVessel(x, y, vesselW, vesselH, '出品杯', 'assets/vessels/serve.webp', serveLines(engine));
+    const serveLayers = [...engine.baseAdded, ...(engine.poured ? engine.mixAdded : [])];
+    const mixLayers = engine.poured
+      ? []
+      : [
+          ...engine.mixAdded,
+          ...(engine.iceFilled ? [{ materialId: 'M45' }] : []),
+        ];
+    paintVessel(
+      x,
+      y,
+      vesselW,
+      vesselH,
+      '出品杯',
+      'assets/vessels/serve',
+      serveLines(engine),
+      serveLayers,
+      CUP_COLORS[engine.cupId] || 'rgba(188,214,224,0.55)',
+    );
     const offset = Date.now() < state.shakeUntil ? Math.sin(Date.now() / 40) * 4 : 0;
     paintVessel(
       x + vesselW + gap + offset,
@@ -655,6 +865,8 @@ function paintRail(rail, engine) {
       engine.variant.mixContainer,
       mixImage(engine.variant.mixContainer),
       mixLines(engine),
+      mixLayers,
+      'rgba(210,190,160,0.5)',
     );
   }
   paintAction(engine, x, actionY, w, actionH);
@@ -670,7 +882,16 @@ function paintBin(x, y, w, h, mat, { current, done, selected, onTap }) {
     roundRect(x, y, w, h, 12);
     ctx.stroke();
   }
-  picture(`assets/materials/${mat.id}.webp`, x + 8, y + 8, h - 16, h - 16, 8);
+  const thumb = h - 16;
+  picture(
+    `assets/materials/${mat.id}`,
+    x + 8,
+    y + 8,
+    thumb,
+    thumb,
+    8,
+    MAT_COLORS[mat.id] || CUP_COLORS[mat.id] || '#d7c3a2',
+  );
   ctx.fillStyle = current ? '#fff8ee' : '#1c2a24';
   ctx.font = '600 14px sans-serif';
   const nameX = x + h;
@@ -763,7 +984,15 @@ function paintDoseError(x, y, w) {
 function paintPortionDose(dose, cardX, cardY, cardW, cardH) {
   const spec = portionSpec(dose.matId);
   dose.clicks = clamp(dose.clicks || 1, 1, spec.maxClicks);
-  picture(`assets/materials/${dose.matId}.webp`, cardX + 16, cardY + 16, 64, 64, 12);
+  picture(
+    `assets/materials/${dose.matId}`,
+    cardX + 16,
+    cardY + 16,
+    64,
+    64,
+    12,
+    MAT_COLORS[dose.matId] || '#d7c3a2',
+  );
   ctx.fillStyle = '#1c2a24';
   ctx.font = '700 20px sans-serif';
   ctx.fillText(clipText(spec.name, cardW - 110), cardX + 92, cardY + 42);
@@ -805,7 +1034,15 @@ function paintSliderDose(dose, cardX, cardY, cardW, cardH) {
   const value = snapSliderValue(item, state.sliderValue ?? item.min);
   state.sliderValue = value;
   const onTarget = isSliderOnTarget(item, value);
-  picture(`assets/materials/${dose.kind === 'ice' ? 'M45' : item.materialId}.webp`, cardX + 16, cardY + 16, 56, 56, 12);
+  picture(
+    `assets/materials/${dose.kind === 'ice' ? 'M45' : item.materialId}`,
+    cardX + 16,
+    cardY + 16,
+    56,
+    56,
+    12,
+    MAT_COLORS[dose.kind === 'ice' ? 'M45' : item.materialId] || '#d7c3a2',
+  );
   ctx.fillStyle = '#1c2a24';
   ctx.font = '700 20px sans-serif';
   ctx.fillText(clipText(name, cardW - 100), cardX + 84, cardY + 38);
@@ -907,7 +1144,15 @@ function paintFinish() {
   ctx.textAlign = 'center';
   ctx.fillText('制作正确', x + cardW / 2, y + 40);
   ctx.textAlign = 'left';
-  picture(`assets/products/${engine.variant.levelId.toLowerCase()}.webp`, x + (cardW - 96) / 2, y + 56, 96, 96, 16);
+  picture(
+    `assets/products/${engine.variant.levelId.toLowerCase()}`,
+    x + (cardW - 96) / 2,
+    y + 56,
+    96,
+    96,
+    16,
+    '#e2a35a',
+  );
   ctx.fillStyle = '#5d6f66';
   ctx.font = '400 14px sans-serif';
   ctx.textAlign = 'center';
@@ -927,7 +1172,7 @@ function paintFinish() {
 function paintPlay() {
   const engine = state.engine;
   const boxes = layout();
-  paintBackground('assets/bg/counter.webp');
+  paintBackground('assets/bg/counter');
   paintRail(boxes.rail, engine);
   paintDeck(boxes.deck, engine);
   paintDose();
@@ -971,7 +1216,26 @@ function pointOf(touch) {
 
 wx.onTouchStart((event) => {
   const point = pointOf(event.touches[0]);
-  gesture = { x: point.x, y: point.y, scroll0: state.scroll, moved: false, slider: false };
+  const now = Date.now();
+  stopInertia();
+  const deck = state.deck;
+  const inDeck = deck
+    && point.x >= deck.x
+    && point.x <= deck.x + deck.w
+    && point.y >= deck.y
+    && point.y <= deck.y + deck.h;
+  gesture = {
+    x: point.x,
+    y: point.y,
+    lastY: point.y,
+    lastT: now,
+    scroll0: state.scroll,
+    moved: false,
+    scrolling: false,
+    canScroll: inDeck && state.screen === 'play' && !state.dose && !state.engine?.finished,
+    slider: false,
+    velocity: 0,
+  };
   const track = state.sliderTrack;
   if (track && state.dose) {
     const onTrack = point.x >= track.x - 12
@@ -989,37 +1253,47 @@ wx.onTouchStart((event) => {
 wx.onTouchMove((event) => {
   if (!gesture) return;
   const point = pointOf(event.touches[0]);
-  if (Math.abs(point.x - gesture.x) + Math.abs(point.y - gesture.y) > 8) gesture.moved = true;
+  const now = Date.now();
+  const dy = point.y - gesture.lastY;
+  const dt = Math.max(1, now - gesture.lastT);
+  if (Math.abs(point.x - gesture.x) + Math.abs(point.y - gesture.y) > 4) gesture.moved = true;
   if (gesture.slider) {
     setSliderFromX(point.x);
     render();
+    gesture.lastY = point.y;
+    gesture.lastT = now;
     return;
   }
-  const deck = state.deck;
-  const inDeck = deck
-    && gesture.x >= deck.x
-    && gesture.x <= deck.x + deck.w
-    && gesture.y >= deck.y
-    && gesture.y <= deck.y + deck.h;
-  if (gesture.moved && state.screen === 'play' && !state.dose && !state.engine?.finished && inDeck) {
+  if (gesture.canScroll && gesture.moved) {
+    gesture.scrolling = true;
+    gesture.velocity = (-dy / dt) * 16;
     state.scroll = clamp(gesture.scroll0 + (gesture.y - point.y), 0, state.scrollMax);
     render();
   }
+  gesture.lastY = point.y;
+  gesture.lastT = now;
 });
 
 function endGesture() {
   if (!gesture) return;
-  if (!gesture.moved && !gesture.slider) {
-    const button = [...state.buttons].reverse().find((item) => hits(item, gesture.x, gesture.y));
+  const current = gesture;
+  gesture = null;
+  if (current.scrolling) {
+    startInertia(current.velocity);
+    render();
+    return;
+  }
+  if (!current.moved && !current.slider) {
+    const button = [...state.buttons].reverse().find((item) => hits(item, current.x, current.y));
     if (button?.onTap) button.onTap();
   }
-  gesture = null;
   render();
 }
 
 wx.onTouchEnd(endGesture);
 wx.onTouchCancel(() => {
   gesture = null;
+  stopInertia();
   render();
 });
 
@@ -1031,4 +1305,5 @@ if (typeof wx.onWindowResize === 'function') {
 }
 
 measure();
+warmAssets();
 render();

@@ -2,6 +2,7 @@
  * 把 H5 的规则和配方同步进微信小游戏目录。
  * 小游戏工程不能引用自己文件夹以外的文件，所以这里做一份副本。
  * 源文件仍是 src/engine.js 和 config/game-config.json，H5 页面不改。
+ * 图片同时拷贝 jpg / webp：微信画布优先用 jpg 更稳。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,17 +25,17 @@ fs.writeFileSync(
   `// 由 scripts/sync-minigame.mjs 从 config/game-config.json 生成，不要手改。\nexport default ${config.trimEnd()};\n`,
 );
 
-function copyWebpTree(from, to) {
+function copyAssetTree(from, to) {
   for (const name of fs.readdirSync(from)) {
     const src = path.join(from, name);
     if (fs.statSync(src).isDirectory()) {
-      copyWebpTree(src, path.join(to, name));
-    } else if (name.endsWith('.webp')) {
+      copyAssetTree(src, path.join(to, name));
+    } else if (/\.(webp|jpg|jpeg|png)$/i.test(name)) {
       copyFile(src, path.join(to, name));
     }
   }
 }
 
-copyWebpTree(path.join(root, 'public/assets'), path.join(out, 'assets'));
+copyAssetTree(path.join(root, 'public/assets'), path.join(out, 'assets'));
 
 console.log('minigame shared files synced');
