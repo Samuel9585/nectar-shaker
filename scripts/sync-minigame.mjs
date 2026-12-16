@@ -24,11 +24,17 @@ fs.writeFileSync(
   `// 由 scripts/sync-minigame.mjs 从 config/game-config.json 生成，不要手改。\nexport default ${config.trimEnd()};\n`,
 );
 
-for (const name of ['g01.webp', 'g02.webp']) {
-  copyFile(
-    path.join(root, 'public/assets/products', name),
-    path.join(out, 'assets/products', name),
-  );
+function copyWebpTree(from, to) {
+  for (const name of fs.readdirSync(from)) {
+    const src = path.join(from, name);
+    if (fs.statSync(src).isDirectory()) {
+      copyWebpTree(src, path.join(to, name));
+    } else if (name.endsWith('.webp')) {
+      copyFile(src, path.join(to, name));
+    }
+  }
 }
+
+copyWebpTree(path.join(root, 'public/assets'), path.join(out, 'assets'));
 
 console.log('minigame shared files synced');

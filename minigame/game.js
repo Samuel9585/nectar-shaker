@@ -1,59 +1,101 @@
 /**
- * 调饮大师 · 微信小游戏入口。
- * 浏览器里的 H5 仍在仓库根目录，这里不替换那些页面。
- * 配方和判定用同一套引擎（minigame/js/engine.js，来自 src/engine.js）。
+ * 调饮大师 · 微信小游戏。
+ * 浏览器里的 H5 仍在仓库根目录。这里用同一套引擎，把贴杯、加料、定容、摇制/打碎、倒杯做完。
+ * 用微信开发者工具打开 minigame/，方向与网页操作台一样是横屏。
  */
 import config from './config/game-config.js';
-import { DrinkGameEngine } from './js/engine.js';
+import {
+  DrinkGameEngine,
+  formatAmount,
+  formatMeasure,
+  isSliderOnTarget,
+  snapSliderValue,
+} from './js/engine.js';
 
 const canvas = wx.createCanvas();
 const ctx = canvas.getContext('2d');
 
-function windowBox() {
-  if (typeof wx.getWindowInfo === 'function') {
-    const info = wx.getWindowInfo();
-    return {
-      width: info.windowWidth,
-      height: info.windowHeight,
-      pixelRatio: info.pixelRatio || 2,
-    };
-  }
-  const info = wx.getSystemInfoSync();
-  return {
-    width: info.windowWidth,
-    height: info.windowHeight,
-    pixelRatio: info.pixelRatio || 2,
-  };
-}
+const view = {
+  width: 375,
+  height: 667,
+  pixelRatio: 2,
+  top: 0,
+  left: 0,
+  right: 0,
+  bottom: 0,
+};
 
-const view = windowBox();
-const dpr = view.pixelRatio;
-canvas.width = view.width * dpr;
-canvas.height = view.height * dpr;
-ctx.scale(dpr, dpr);
+const PAN_LABEL = { M05: '金桔一半', M62: '1/4柠檬' };
+const ZONES = [
+  ['teaBarrel', '茶桶'],
+  ['ambientShelf', '常温货架'],
+  ['coldTopping', '冷藏小料'],
+  ['coldLiquid', '冷藏液体'],
+  ['fillZone', '定容'],
+];
+const BIN_H = 56;
+const BIN_GAP = 8;
 
-const W = view.width;
-const H = view.height;
-
-const products = [...new Map(config.variants.map((v) => [v.levelId, v])).values()].map((v) => ({
-  id: v.levelId,
-  name: v.productName,
-  tip: v.levelId === 'G01' ? '摇雪克 · 点一下计满' : '冰沙机 · 1 档打碎',
-  image: `assets/products/${v.levelId.toLowerCase()}.webp`,
-  sizes: config.variants.filter((item) => item.levelId === v.levelId),
+const products = [...new Map(config.variants.map((item) => [item.levelId, item])).values()].map((item) => ({
+  id: item.levelId,
+  name: item.productName,
+  tip: item.levelId === 'G01' ? '摇雪克 · 点一下计满' : '冰沙机 · 1 档打碎',
+  image: `assets/products/${item.levelId.toLowerCase()}.webp`,
+  sizes: config.variants.filter((size) => size.levelId === item.levelId),
 }));
 
-const cups = config.materials.filter((m) => m.zone === 'cups' && m.inUse !== false);
-const photos = {};
+const cups = config.materials.filter((mat) => mat.zone === 'cups' && mat.inUse !== false);
+const shelf = config.materials.filter((mat) => mat.inUse !== false && mat.zone !== 'cups');
+const images = {};
 
 const state = {
   screen: 'home',
   engine: null,
   buttons: [],
+  deck: null,
+  scroll: 0,
+  scrollMax: 0,
+  dose: null,
+  doseError: '',
+  sliderValue: null,
+  sliderTrack: null,
+  focusToken: '',
+  blending: false,
+  blendProgress: 0,
+  blendTimer: null,
+  shakeUntil: 0,
 };
 
+let gesture = null;
+let shakeQueued = false;
+let rendering = false;
+let renderQueued = false;
+
+function measure() {
+  const info = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync();
+  view.width = info.windowWidth;
+  view.height = info.windowHeight;
+  view.pixelRatio = info.pixelRatio || 2;
+  const safe = info.safeArea || {};
+  view.top = safe.top || 0;
+  view.left = safe.left || 0;
+  view.right = Math.max(0, info.windowWidth - (safe.right ?? info.windowWidth));
+  view.bottom = Math.max(0, info.windowHeight - (safe.bottom ?? info.windowHeight));
+  canvas.width = Math.max(1, Math.round(view.width * view.pixelRatio));
+  canvas.height = Math.max(1, Math.round(view.height * view.pixelRatio));
+  ctx.setTransform(view.pixelRatio, 0, 0, view.pixelRatio, 0, 0);
+}
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function shownName(id, fallback = '') {
+  return PAN_LABEL[id] || fallback || id;
+}
+
 function roundRect(x, y, w, h, r) {
-  const radius = Math.min(r, w / 2, h / 2);
+  const radius = Math.min(r, Math.max(0, w / 2), Math.max(0, h / 2));
   ctx.beginPath();
   ctx.moveTo(x + radius, y);
   ctx.arcTo(x + w, y, x + w, y + h, radius);
@@ -63,14 +105,62 @@ function roundRect(x, y, w, h, r) {
   ctx.closePath();
 }
 
-function hit(x, y, w, h, onTap) {
-  state.buttons.push({ x, y, w, h, onTap });
+function hit(x, y, w, h, onTap, scroll = false) {
+  state.buttons.push({ x, y, w, h, onTap, scroll });
+}
+
+function hits(button, x, y) {
+  const blocked = state.dose || state.engine?.finished;
+  if (blocked && button.scroll) return false;
+  if (button.scroll && state.deck) {
+    const deck = state.deck;
+    if (x < deck.x || x > deck.x + deck.w || y < deck.y || y > deck.y + deck.h) return false;
+  }
+  const by = button.scroll ? y + state.scroll : y;
+  return x >= button.x && x <= button.x + button.w && by >= button.y && by <= button.y + button.h;
+}
+
+function readyImage(src) {
+  if (!src) return null;
+  let record = images[src];
+  if (!record) {
+    const img = wx.createImage();
+    record = { img, ready: false };
+    images[src] = record;
+    img.onload = () => {
+      record.ready = true;
+      render();
+    };
+    img.onerror = () => {
+      record.failed = true;
+    };
+    img.src = src;
+  }
+  return record.ready ? record.img : null;
+}
+
+function picture(src, x, y, w, h, radius) {
+  const img = readyImage(src);
+  if (!img || w <= 0 || h <= 0) return;
+  ctx.save();
+  roundRect(x, y, w, h, radius);
+  ctx.clip();
+  ctx.drawImage(img, x, y, w, h);
+  ctx.restore();
+}
+
+function clipText(text, max) {
+  const value = String(text || '');
+  if (max <= 0 || ctx.measureText(value).width <= max) return value;
+  let end = value.length;
+  while (end > 1 && ctx.measureText(`${value.slice(0, end)}…`).width > max) end -= 1;
+  return `${value.slice(0, end)}…`;
 }
 
 function wrap(text, maxWidth) {
   const lines = [];
   let line = '';
-  for (const ch of text) {
+  for (const ch of String(text || '')) {
     const next = line + ch;
     if (line && ctx.measureText(next).width > maxWidth) {
       lines.push(line);
@@ -80,175 +170,865 @@ function wrap(text, maxWidth) {
     }
   }
   if (line) lines.push(line);
-  return lines;
+  return lines.length ? lines : [''];
 }
 
-function paintBackground() {
-  const sky = ctx.createLinearGradient(0, 0, 0, H);
+function paintBackground(src) {
+  const img = readyImage(src);
+  if (img) {
+    const scale = Math.max(view.width / img.width, view.height / img.height);
+    const dw = img.width * scale;
+    const dh = img.height * scale;
+    ctx.drawImage(img, (view.width - dw) / 2, (view.height - dh) / 2, dw, dh);
+    ctx.fillStyle = 'rgba(255, 244, 230, 0.78)';
+    ctx.fillRect(0, 0, view.width, view.height);
+    return;
+  }
+  const sky = ctx.createLinearGradient(0, 0, 0, view.height);
   sky.addColorStop(0, '#fff6ea');
   sky.addColorStop(1, '#f3d2a4');
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillRect(0, 0, view.width, view.height);
+}
+
+function paintButton(x, y, w, h, label, fill, color, onTap, scroll = false) {
+  if (w <= 0 || h <= 0) return;
+  ctx.fillStyle = fill;
+  roundRect(x, y, w, h, 12);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.font = '600 15px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(clipText(label, w - 12), x + w / 2, y + h / 2 + 5);
+  ctx.textAlign = 'left';
+  if (onTap) hit(x, y, w, h, onTap, scroll);
+}
+
+function requestFrame(fn) {
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fn);
+  else setTimeout(fn, 32);
+}
+
+function queueShake() {
+  if (shakeQueued || Date.now() >= state.shakeUntil) return;
+  shakeQueued = true;
+  requestFrame(() => {
+    shakeQueued = false;
+    if (Date.now() < state.shakeUntil) render();
+  });
+}
+
+function kickShake() {
+  state.shakeUntil = Date.now() + 520;
+  queueShake();
+}
+
+function leaveBlend() {
+  if (state.blendTimer) {
+    clearInterval(state.blendTimer);
+    state.blendTimer = null;
+  }
+  state.blending = false;
+  state.blendProgress = 0;
+}
+
+function beginBlend() {
+  const engine = state.engine;
+  if (!engine || state.blending || engine.blendDone) return;
+  if (engine.currentStep.expected.type !== 'blend') return;
+  leaveBlend();
+  state.blending = true;
+  state.blendProgress = 0;
+  state.blendTimer = setInterval(() => {
+    const current = state.engine;
+    if (!current || current.currentStep.expected.type !== 'blend') {
+      leaveBlend();
+      render();
+      return;
+    }
+    state.blendProgress += 8;
+    if (state.blendProgress >= 100) {
+      leaveBlend();
+      apply(current.startBlend());
+    }
+    render();
+  }, 60);
+}
+
+function closeDose() {
+  state.dose = null;
+  state.doseError = '';
+  state.sliderValue = null;
+}
+
+function goHome() {
+  leaveBlend();
+  closeDose();
+  state.engine = null;
+  state.screen = 'home';
+  state.scroll = 0;
+  state.focusToken = '';
+  state.shakeUntil = 0;
+}
+
+function startLevel(levelId, size) {
+  leaveBlend();
+  closeDose();
+  state.engine = new DrinkGameEngine(config, levelId, size);
+  state.screen = 'play';
+  state.scroll = 0;
+  state.focusToken = '';
+  state.shakeUntil = 0;
+}
+
+function discardCup() {
+  if (!state.engine) return;
+  leaveBlend();
+  state.engine.discard();
+  closeDose();
+  state.scroll = 0;
+  state.focusToken = '';
+  state.shakeUntil = 0;
+}
+
+function apply(result) {
+  if (!result?.ok) {
+    if (state.dose && result?.message) state.doseError = result.message;
+    return result;
+  }
+  closeDose();
+  return result;
+}
+
+function openDose(dose) {
+  state.dose = dose;
+  state.doseError = '';
+  if (dose.kind === 'ice') state.sliderValue = iceItem(state.engine.currentStep.expected).min;
+  else if (dose.kind === 'slider') state.sliderValue = state.engine.currentItem?.min ?? 0;
+}
+
+function onMaterial(id) {
+  const engine = state.engine;
+  const step = engine.currentStep;
+  const item = engine.currentItem;
+  if (step.expected.type === 'fillIce') {
+    if (id !== step.expected.materialId) {
+      engine.lastMessage = '请点选冰块进行定容';
+      engine.lastTone = 'error';
+      closeDose();
+      return;
+    }
+    openDose({ kind: 'ice', matId: id });
+    return;
+  }
+  if (step.expected.type !== 'addSequence') {
+    engine.lastMessage = '当前步骤请按配方卡操作';
+    engine.lastTone = 'error';
+    closeDose();
+    return;
+  }
+  if (item?.interaction === 'click') {
+    const mat = config.materials.find((entry) => entry.id === id);
+    if (!mat || mat.interaction !== 'click') {
+      apply(engine.clickAdd(id, step.expected.target));
+      return;
+    }
+    openDose({ kind: 'portion', matId: id, clicks: 1 });
+    return;
+  }
+  if (item?.interaction === 'slider') {
+    if (id !== item.materialId) {
+      apply(engine.clickAdd(id, step.expected.target));
+      return;
+    }
+    openDose({ kind: 'slider', matId: id });
+    return;
+  }
+  apply(engine.clickAdd(id, step.expected.target));
+}
+
+function matDone(engine, id) {
+  return (
+    engine.baseAdded.some((item) => item.materialId === id) ||
+    engine.mixAdded.some((item) => item.materialId === id) ||
+    (id === 'M45' && engine.iceFilled)
+  );
+}
+
+function currentMatId(engine) {
+  const expected = engine.currentStep?.expected;
+  if (!expected) return null;
+  if (expected.type === 'fillIce') return expected.materialId;
+  if (expected.type === 'addSequence') return engine.currentItem?.materialId || null;
+  return null;
+}
+
+function deckGroups() {
+  return [
+    ['杯具', cups, true],
+    ...ZONES.map(([zone, title]) => [title, shelf.filter((mat) => mat.zone === zone), false]),
+  ];
+}
+
+function guide(engine) {
+  const step = engine.currentStep;
+  const expected = step.expected;
+  if (engine.finished) return '制作正确';
+  if (expected.type === 'selectCup') return '请在台面选取正确杯子并贴杯';
+  if (expected.type === 'addSequence') {
+    if (expected.requireStir && engine.sequenceDone && !engine.stirDone) return '物料已齐，请搅拌均匀';
+    if (!engine.currentItem) return '本步物料已完成';
+    return `点选高亮物料，在弹窗里定用量（${engine.itemIndex}/${expected.items.length}）`;
+  }
+  if (expected.type === 'fillIce') return `点选冰块，加到 ${expected.fillLineCc}cc 液位线`;
+  if (expected.type === 'shake') return `点一下雪克杯 = 摇满 ${expected.count} 下`;
+  if (expected.type === 'blend') return '启动冰沙机 1 档打碎';
+  return '将雪克或冰沙倒入出品杯';
+}
+
+function iceItem(expected) {
+  return {
+    materialId: expected.materialId,
+    step: expected.step ?? 5,
+    min: expected.min ?? 5,
+    max: expected.max ?? 700,
+    target: expected.amountTarget ?? expected.fillLineCc,
+    unitLabel: 'cc',
+    toleranceSteps: 0,
+  };
+}
+
+function portionSpec(matId) {
+  const mat = config.materials.find((entry) => entry.id === matId);
+  const item = state.engine.currentItem;
+  const recipe = item && item.materialId === matId && item.interaction === 'click' ? item : null;
+  return {
+    increment: recipe?.clickIncrement ?? mat?.step ?? 0.5,
+    unit: recipe?.unit || mat?.unit || '',
+    maxClicks: 8,
+    name: shownName(matId, mat?.name || matId),
+    tool: mat?.tool || '工具',
+  };
+}
+
+function activeSliderItem() {
+  if (!state.dose || !state.engine) return null;
+  if (state.dose.kind === 'ice') return iceItem(state.engine.currentStep.expected);
+  if (state.dose.kind === 'slider') return state.engine.currentItem;
+  return null;
+}
+
+function layerLabel(row, engine) {
+  const name = shownName(row.materialId, engine.materialMap[row.materialId]?.name);
+  if (row.interaction === 'slider') return `${name} ${row.amount}${row.unit || ''}`;
+  return name;
+}
+
+function serveLines(engine) {
+  const rows = [...engine.baseAdded];
+  if (engine.poured) rows.push(...engine.mixAdded);
+  if (!rows.length) return ['空杯'];
+  return rows.map((row) => layerLabel(row, engine));
+}
+
+function mixLines(engine) {
+  if (engine.poured) return ['已倒出'];
+  const rows = engine.mixAdded.map((row) => layerLabel(row, engine));
+  if (engine.iceFilled) rows.push(`冰块 ${engine.variant.fillLineCc}cc`);
+  if (engine.stirDone && engine.mixAdded.length) rows.push('已搅拌');
+  if (engine.shakeCount) rows.push('已摇匀');
+  if (engine.blendDone) rows.push('已打碎');
+  return rows.length ? rows : ['空杯'];
+}
+
+function mixImage(container) {
+  return container === '冰沙杯' ? 'assets/vessels/blender.webp' : 'assets/vessels/shaker.webp';
+}
+
+function layout() {
+  const top = view.top;
+  const left = view.left;
+  const width = view.width - left - view.right;
+  const height = view.height - top - view.bottom;
+  if (view.width > view.height + 80) {
+    const railW = Math.round(clamp(width * 0.34, 240, 360));
+    return {
+      rail: { x: left + 8, y: top + 8, w: railW - 12, h: height - 16 },
+      deck: { x: left + railW + 4, y: top + 8, w: width - railW - 12, h: height - 16 },
+    };
+  }
+  const railH = Math.round(height * 0.46);
+  return {
+    rail: { x: left + 8, y: top + 8, w: width - 16, h: railH - 8 },
+    deck: { x: left + 8, y: top + railH + 4, w: width - 16, h: height - railH - 12 },
+  };
 }
 
 function paintHome() {
-  paintBackground();
-  ctx.fillStyle = '#1c2a24';
-  ctx.textAlign = 'left';
-  ctx.font = '600 13px sans-serif';
+  paintBackground('assets/bg/home-store.webp');
+  const left = view.left + 20;
+  const top = view.top + 16;
   ctx.fillStyle = '#c4782c';
-  ctx.fillText('按配方调制', 22, 48);
+  ctx.font = '600 13px sans-serif';
+  ctx.fillText('按配方调制', left, top + 14);
   ctx.fillStyle = '#1c2a24';
   ctx.font = '700 32px sans-serif';
-  ctx.fillText('调饮大师', 22, 88);
-  ctx.font = '400 14px sans-serif';
+  ctx.fillText('调饮大师', left, top + 50);
   ctx.fillStyle = '#5d6f66';
-  ctx.fillText('选一个规格，从贴杯开始', 22, 114);
+  ctx.font = '400 14px sans-serif';
+  ctx.fillText(clipText('选规格后从贴杯做到倒杯', view.width - left - view.right - 24), left, top + 74);
 
-  let y = 140;
-  products.forEach((product) => {
-    const cardH = 168;
+  const contentTop = top + 92;
+  const contentH = view.height - view.bottom - contentTop - 16;
+  const gap = 12;
+  const side = view.width >= 640;
+  const cardW = side
+    ? (view.width - view.left - view.right - 40 - gap) / products.length
+    : view.width - view.left - view.right - 40;
+  const cardH = side ? Math.max(160, contentH) : Math.min(190, (contentH - gap) / products.length);
+  products.forEach((product, index) => {
+    const x = left + (side ? index * (cardW + gap) : 0);
+    const y = contentTop + (side ? 0 : index * (cardH + gap));
     ctx.fillStyle = 'rgba(255,252,247,0.94)';
-    roundRect(16, y, W - 32, cardH, 18);
+    roundRect(x, y, cardW, cardH, 18);
     ctx.fill();
-
-    const photo = photos[product.id];
-    if (photo) {
-      ctx.save();
-      roundRect(28, y + 18, 72, 72, 14);
-      ctx.clip();
-      ctx.drawImage(photo, 28, y + 18, 72, 72);
-      ctx.restore();
-    }
-
+    picture(product.image, x + 16, y + 16, 72, 72, 14);
     ctx.fillStyle = '#1c2a24';
     ctx.font = '600 18px sans-serif';
-    ctx.fillText(product.name, 112, y + 40);
-    ctx.font = '400 13px sans-serif';
+    ctx.fillText(clipText(product.name, cardW - 116), x + 100, y + 44);
     ctx.fillStyle = '#5d6f66';
-    ctx.fillText(product.tip, 112, y + 64);
-
-    const gap = 8;
-    const btnW = (W - 32 - 24 - gap) / 2;
-    product.sizes.forEach((size, index) => {
-      const x = 28 + index * (btnW + gap);
-      const by = y + 108;
-      ctx.fillStyle = '#1a2e28';
-      roundRect(x, by, btnW, 42, 12);
-      ctx.fill();
-      ctx.fillStyle = '#fff8ee';
-      ctx.font = '600 15px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${size.size}  ${size.fillLineCc}cc`, x + btnW / 2, by + 27);
-      ctx.textAlign = 'left';
-      hit(x, by, btnW, 42, () => {
-        state.engine = new DrinkGameEngine(config, product.id, size.size);
-        state.screen = 'play';
+    ctx.font = '400 13px sans-serif';
+    ctx.fillText(clipText(product.tip, cardW - 116), x + 100, y + 68);
+    const btnGap = 8;
+    const btnW = (cardW - 32 - btnGap * (product.sizes.length - 1)) / product.sizes.length;
+    const btnY = y + cardH - 58;
+    product.sizes.forEach((size, sizeIndex) => {
+      const bx = x + 16 + sizeIndex * (btnW + btnGap);
+      paintButton(bx, btnY, btnW, 42, `${size.size}  ${size.fillLineCc}cc`, '#1a2e28', '#fff8ee', () => {
+        startLevel(product.id, size.size);
       });
     });
-    y += cardH + 14;
   });
+}
+
+function paintDots(engine, x, y, w) {
+  const steps = engine.machine.steps;
+  const gap = 6;
+  const size = Math.min(22, (w - gap * (steps.length - 1)) / steps.length);
+  steps.forEach((step, index) => {
+    const cx = x + index * (size + gap);
+    ctx.fillStyle = index < engine.stepIndex ? '#2f8f62' : index === engine.stepIndex ? '#1a2e28' : '#efe6d8';
+    roundRect(cx, y, size, size, 6);
+    ctx.fill();
+    ctx.fillStyle = index <= engine.stepIndex ? '#fff8ee' : '#8a5a28';
+    ctx.font = '600 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(index + 1), cx + size / 2, y + size / 2 + 4);
+    ctx.textAlign = 'left';
+  });
+  return y + size;
+}
+
+function paintToast(engine, x, y, w) {
+  if (!engine.lastMessage || state.dose) return y;
+  const error = engine.lastTone === 'error';
+  ctx.font = '600 13px sans-serif';
+  const line = clipText(engine.lastMessage, w - 16);
+  ctx.fillStyle = error ? 'rgba(196,71,58,0.12)' : 'rgba(47,143,98,0.12)';
+  roundRect(x, y, w, 28, 8);
+  ctx.fill();
+  ctx.fillStyle = error ? '#c4473a' : '#2f8f62';
+  ctx.fillText(line, x + 8, y + 19);
+  return y + 36;
+}
+
+function paintVessel(x, y, w, h, label, image, lines) {
+  ctx.fillStyle = 'rgba(255,252,247,0.96)';
+  roundRect(x, y, w, h, 12);
+  ctx.fill();
+  ctx.fillStyle = '#8a5a28';
+  ctx.font = '600 12px sans-serif';
+  ctx.fillText(clipText(label, w - 16), x + 8, y + 15);
+  const textLines = lines.slice(h < 88 ? -1 : -2);
+  const textH = textLines.length * 13 + 4;
+  const imgH = Math.max(18, h - 24 - textH);
+  const imgW = Math.min(w - 16, imgH);
+  picture(image, x + (w - imgW) / 2, y + 20, imgW, imgH, 8);
+  ctx.fillStyle = '#1c2a24';
+  ctx.font = '400 11px sans-serif';
+  textLines.forEach((line, index) => {
+    ctx.fillText(clipText(line, w - 12), x + 6, y + h - 5 - (textLines.length - 1 - index) * 13);
+  });
+}
+
+function paintAction(engine, x, y, w, h) {
+  const expected = engine.currentStep.expected;
+  if (expected.type === 'addSequence' && expected.requireStir && engine.sequenceDone && !engine.stirDone) {
+    paintButton(x, y, w, h, '搅拌均匀', '#1a2e28', '#fff8ee', () => apply(engine.stir()));
+    return;
+  }
+  if (expected.type === 'shake') {
+    paintButton(x, y, w, h, `摇一下 · 记满${engine.variant.action.count}下`, '#1a2e28', '#fff8ee', () => {
+      const result = engine.shakeOnce();
+      apply(result);
+      if (result.ok) kickShake();
+    });
+    return;
+  }
+  if (expected.type === 'blend') {
+    paintButton(
+      x,
+      y,
+      w,
+      h,
+      state.blending ? '打碎中' : '启动打碎（1档）',
+      '#1a2e28',
+      '#fff8ee',
+      state.blending ? null : beginBlend,
+    );
+    if (state.blending) {
+      ctx.fillStyle = '#e2a35a';
+      roundRect(x + 8, y + h - 8, (w - 16) * clamp(state.blendProgress / 100, 0, 1), 4, 2);
+      ctx.fill();
+    }
+    return;
+  }
+  if (expected.type === 'pour') {
+    const ready = engine.canPour();
+    paintButton(
+      x,
+      y,
+      w,
+      h,
+      '倒入出品杯',
+      ready ? '#1a2e28' : 'rgba(28,42,36,0.35)',
+      '#fff8ee',
+      ready ? () => apply(engine.pour()) : null,
+    );
+    return;
+  }
+  ctx.fillStyle = '#5d6f66';
+  ctx.font = '400 13px sans-serif';
+  wrap(guide(engine), w).slice(0, 2).forEach((line, index) => {
+    ctx.fillText(line, x, y + 18 + index * 18);
+  });
+}
+
+function paintRail(rail, engine) {
+  ctx.fillStyle = 'rgba(255,250,243,0.92)';
+  roundRect(rail.x, rail.y, rail.w, rail.h, 16);
+  ctx.fill();
+  const x = rail.x + 12;
+  const w = rail.w - 24;
+  let y = rail.y + 12;
+  paintButton(x, y, 64, 32, '选关', '#1a2e28', '#fff8ee', goHome);
+  paintButton(x + w - 88, y, 88, 32, '丢弃重做', '#c4473a', '#fff8ee', discardCup);
+  y += 40;
+  ctx.fillStyle = '#8a5a28';
+  ctx.font = '600 12px sans-serif';
+  ctx.fillText(clipText(`${engine.variant.levelId} · ${engine.variant.size} · ${engine.variant.fillLineCc}cc`, w), x, y);
+  y += 16;
+  ctx.fillStyle = '#1c2a24';
+  ctx.font = '700 18px sans-serif';
+  ctx.fillText(clipText(engine.variant.productName, w), x, y);
+  y += 8;
+  y = paintDots(engine, x, y, w) + 6;
+  ctx.fillStyle = '#c4782c';
+  ctx.font = '600 13px sans-serif';
+  ctx.fillText(engine.finished ? '完成' : engine.currentStep.stepName, x, y + 12);
+  y += 20;
+  y = paintToast(engine, x, y, w);
+
+  const actionH = 44;
+  const actionY = rail.y + rail.h - 10 - actionH;
+  const vesselH = actionY - 6 - y;
+  if (vesselH >= 56) {
+    const gap = 8;
+    const vesselW = (w - gap) / 2;
+    paintVessel(x, y, vesselW, vesselH, '出品杯', 'assets/vessels/serve.webp', serveLines(engine));
+    const offset = Date.now() < state.shakeUntil ? Math.sin(Date.now() / 40) * 4 : 0;
+    paintVessel(
+      x + vesselW + gap + offset,
+      y,
+      vesselW,
+      vesselH,
+      engine.variant.mixContainer,
+      mixImage(engine.variant.mixContainer),
+      mixLines(engine),
+    );
+  }
+  paintAction(engine, x, actionY, w, actionH);
+}
+
+function paintBin(x, y, w, h, mat, { current, done, selected, onTap }) {
+  ctx.fillStyle = current ? '#1a2e28' : '#fffdf8';
+  roundRect(x, y, w, h, 12);
+  ctx.fill();
+  if (current || selected) {
+    ctx.strokeStyle = current ? '#e2a35a' : '#2f8f62';
+    ctx.lineWidth = current ? 3 : 2;
+    roundRect(x, y, w, h, 12);
+    ctx.stroke();
+  }
+  picture(`assets/materials/${mat.id}.webp`, x + 8, y + 8, h - 16, h - 16, 8);
+  ctx.fillStyle = current ? '#fff8ee' : '#1c2a24';
+  ctx.font = '600 14px sans-serif';
+  const nameX = x + h;
+  ctx.fillText(clipText(shownName(mat.id, mat.name), w - h - (done ? 40 : 16)), nameX, y + h / 2 + 5);
+  if (done) {
+    ctx.fillStyle = current ? '#d7f5e4' : '#2f8f62';
+    ctx.font = '600 12px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('已加', x + w - 10, y + h / 2 + 4);
+    ctx.textAlign = 'left';
+  }
+  hit(x, y, w, h, onTap, true);
+}
+
+function walkDeck(deck, engine, draw) {
+  const cols = deck.w >= 280 ? 2 : 1;
+  const gap = BIN_GAP;
+  const bh = BIN_H;
+  const bw = (deck.w - gap * (cols - 1)) / cols;
+  let y = deck.y + 8;
+  let focus = null;
+  const activeId = currentMatId(engine);
+  deckGroups().forEach(([title, rows, isCup]) => {
+    if (!rows.length) return;
+    if (draw) {
+      ctx.fillStyle = '#8a5a28';
+      ctx.font = '600 13px sans-serif';
+      ctx.fillText(title, deck.x + 4, y + 14);
+    }
+    y += 24;
+    rows.forEach((mat, index) => {
+      const col = index % cols;
+      const row = Math.floor(index / cols);
+      const bx = deck.x + col * (bw + gap);
+      const by = y + row * (bh + gap);
+      if (mat.id === activeId) focus = by;
+      if (!draw) return;
+      paintBin(bx, by, bw, bh, mat, {
+        current: mat.id === activeId,
+        done: !isCup && matDone(engine, mat.id),
+        selected: isCup && engine.cupId === mat.id,
+        onTap: isCup ? () => apply(engine.selectCup(mat.id)) : () => onMaterial(mat.id),
+      });
+    });
+    y += Math.ceil(rows.length / cols) * (bh + gap) + 8;
+  });
+  return { focus, contentBottom: y };
+}
+
+function paintDeck(deck, engine) {
+  state.deck = deck;
+  const preview = walkDeck(deck, engine, false);
+  state.scrollMax = Math.max(0, preview.contentBottom + 12 - (deck.y + deck.h));
+  const token = `${engine.stepIndex}:${engine.itemIndex}:${engine.stirDone}:${engine.iceFilled}:${engine.finished}`;
+  if (token !== state.focusToken) {
+    state.focusToken = token;
+    const type = engine.currentStep.expected.type;
+    if ((type === 'addSequence' || type === 'fillIce') && preview.focus != null) {
+      state.scroll = clamp(preview.focus - deck.y - 8, 0, state.scrollMax);
+    } else {
+      state.scroll = 0;
+    }
+  }
+  if (state.scroll > state.scrollMax) state.scroll = state.scrollMax;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(deck.x, deck.y, deck.w, deck.h);
+  ctx.clip();
+  ctx.translate(0, -state.scroll);
+  walkDeck(deck, engine, true);
+  ctx.restore();
+
+  if (state.scrollMax > 12 && state.scroll < 8) {
+    ctx.fillStyle = 'rgba(28,42,36,0.62)';
+    ctx.font = '400 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('上滑查看更多物料', deck.x + deck.w / 2, deck.y + deck.h - 8);
+    ctx.textAlign = 'left';
+  }
+}
+
+function paintDoseError(x, y, w) {
+  if (!state.doseError) return;
+  ctx.fillStyle = '#c4473a';
+  ctx.font = '600 13px sans-serif';
+  ctx.fillText(clipText(state.doseError, w), x, y);
+}
+
+function paintPortionDose(dose, cardX, cardY, cardW, cardH) {
+  const spec = portionSpec(dose.matId);
+  dose.clicks = clamp(dose.clicks || 1, 1, spec.maxClicks);
+  picture(`assets/materials/${dose.matId}.webp`, cardX + 16, cardY + 16, 64, 64, 12);
+  ctx.fillStyle = '#1c2a24';
+  ctx.font = '700 20px sans-serif';
+  ctx.fillText(clipText(spec.name, cardW - 110), cardX + 92, cardY + 42);
+  ctx.fillStyle = '#5d6f66';
+  ctx.font = '400 13px sans-serif';
+  ctx.fillText(
+    clipText(`${spec.tool} · 每次 ${formatMeasure(spec.increment, spec.unit)}`, cardW - 110),
+    cardX + 92,
+    cardY + 66,
+  );
+  const mid = cardY + 100;
+  paintButton(cardX + 24, mid, 48, 44, '−', '#efe6d8', '#1c2a24', () => {
+    dose.clicks = Math.max(1, dose.clicks - 1);
+    state.doseError = '';
+  });
+  ctx.fillStyle = '#1c2a24';
+  ctx.font = '700 24px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(formatMeasure(dose.clicks * spec.increment, spec.unit), cardX + cardW / 2, mid + 30);
+  ctx.textAlign = 'left';
+  paintButton(cardX + cardW - 72, mid, 48, 44, '＋', '#efe6d8', '#1c2a24', () => {
+    dose.clicks = Math.min(spec.maxClicks, dose.clicks + 1);
+    state.doseError = '';
+  });
+  paintDoseError(cardX + 24, cardY + cardH - 78, cardW - 48);
+  const btnW = (cardW - 56) / 2;
+  paintButton(cardX + 24, cardY + cardH - 56, btnW, 40, '取消', '#efe6d8', '#1c2a24', closeDose);
+  paintButton(cardX + 32 + btnW, cardY + cardH - 56, btnW, 40, '确认加入', '#1a2e28', '#fff8ee', () => {
+    apply(state.engine.confirmPortion(dose.matId, dose.clicks));
+  });
+}
+
+function paintSliderDose(dose, cardX, cardY, cardW, cardH) {
+  const item = activeSliderItem();
+  const engine = state.engine;
+  const name = dose.kind === 'ice'
+    ? '冰块'
+    : shownName(item.materialId, engine.materialMap[item.materialId]?.name);
+  const value = snapSliderValue(item, state.sliderValue ?? item.min);
+  state.sliderValue = value;
+  const onTarget = isSliderOnTarget(item, value);
+  picture(`assets/materials/${dose.kind === 'ice' ? 'M45' : item.materialId}.webp`, cardX + 16, cardY + 16, 56, 56, 12);
+  ctx.fillStyle = '#1c2a24';
+  ctx.font = '700 20px sans-serif';
+  ctx.fillText(clipText(name, cardW - 100), cardX + 84, cardY + 38);
+  ctx.fillStyle = '#5d6f66';
+  ctx.font = '400 13px sans-serif';
+  const subtitle = dose.kind === 'ice'
+    ? `液位 ${engine.currentStep.expected.fillLineCc}cc · 最高 ${item.max}cc`
+    : `调至 ${formatAmount(item.target, item)}`;
+  ctx.fillText(clipText(subtitle, cardW - 100), cardX + 84, cardY + 60);
+  const buttonY = cardY + cardH - 48;
+  const stepY = buttonY - 70;
+  const trackY = stepY - 28;
+  ctx.fillStyle = onTarget ? '#2f8f62' : '#c4782c';
+  ctx.font = '700 24px sans-serif';
+  ctx.fillText(formatAmount(value, item), cardX + 24, trackY - 16);
+  if (onTarget) {
+    ctx.font = '600 13px sans-serif';
+    ctx.fillText(dose.kind === 'ice' ? '已到液位线，请确认' : '已对准，请确认加入', cardX + 148, trackY - 18);
+  }
+
+  const trackX = cardX + 24;
+  const trackW = cardW - 48;
+  ctx.fillStyle = '#efe6d8';
+  roundRect(trackX, trackY, trackW, 8, 4);
+  ctx.fill();
+  const ratio = (value - item.min) / ((item.max - item.min) || 1);
+  ctx.fillStyle = onTarget ? '#2f8f62' : '#e2a35a';
+  roundRect(trackX, trackY, Math.max(8, trackW * clamp(ratio, 0, 1)), 8, 4);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.fillStyle = '#1a2e28';
+  ctx.arc(trackX + trackW * clamp(ratio, 0, 1), trackY + 4, 11, 0, Math.PI * 2);
+  ctx.fill();
+  state.sliderTrack = { x: trackX, y: trackY - 14, w: trackW, h: 32 };
+
+  paintButton(cardX + 24, stepY, 44, 40, '−', '#efe6d8', '#1c2a24', () => {
+    state.sliderValue = snapSliderValue(item, value - item.step);
+    state.doseError = '';
+  });
+  paintButton(cardX + cardW - 68, stepY, 44, 40, '＋', '#efe6d8', '#1c2a24', () => {
+    state.sliderValue = snapSliderValue(item, value + item.step);
+    state.doseError = '';
+  });
+  paintDoseError(cardX + 78, buttonY - 14, cardW - 156);
+  const btnW = (cardW - 56) / 2;
+  const confirm = dose.kind === 'ice' ? '确认加冰' : '确认加入';
+  paintButton(cardX + 24, buttonY, btnW, 40, '取消', '#efe6d8', '#1c2a24', closeDose);
+  paintButton(cardX + 32 + btnW, buttonY, btnW, 40, confirm, '#1a2e28', '#fff8ee', () => {
+    const result = dose.kind === 'ice'
+      ? engine.confirmFillSlider(item.materialId, state.sliderValue)
+      : engine.confirmSlider(item.materialId, state.sliderValue, { auto: false });
+    apply(result);
+  });
+}
+
+function paintDose() {
+  state.sliderTrack = null;
+  const dose = state.dose;
+  const engine = state.engine;
+  if (!dose || !engine || engine.finished) return;
+  if (dose.kind !== 'portion') {
+    const item = activeSliderItem();
+    if (!item || item.interaction === 'click') {
+      state.dose = null;
+      return;
+    }
+  }
+  ctx.fillStyle = 'rgba(20, 16, 12, 0.45)';
+  ctx.fillRect(0, 0, view.width, view.height);
+  hit(0, 0, view.width, view.height, closeDose);
+  const cardW = Math.min(460, view.width - 36);
+  const cardH = Math.min(dose.kind === 'portion' ? 236 : 300, view.height - view.top - view.bottom - 16);
+  const cardX = (view.width - cardW) / 2;
+  const cardY = view.top + (view.height - view.top - view.bottom - cardH) / 2;
+  ctx.fillStyle = '#fffaf3';
+  roundRect(cardX, cardY, cardW, cardH, 18);
+  ctx.fill();
+  hit(cardX, cardY, cardW, cardH, () => {});
+  if (dose.kind === 'portion') paintPortionDose(dose, cardX, cardY, cardW, cardH);
+  else paintSliderDose(dose, cardX, cardY, cardW, cardH);
+}
+
+function paintFinish() {
+  const engine = state.engine;
+  if (!engine?.finished) return;
+  ctx.fillStyle = 'rgba(20, 16, 12, 0.45)';
+  ctx.fillRect(0, 0, view.width, view.height);
+  hit(0, 0, view.width, view.height, () => {});
+  const cardW = Math.min(360, view.width - 48);
+  const cardH = Math.min(300, view.height - view.top - view.bottom - 16);
+  const x = (view.width - cardW) / 2;
+  const y = view.top + (view.height - view.top - view.bottom - cardH) / 2;
+  ctx.fillStyle = '#fffaf3';
+  roundRect(x, y, cardW, cardH, 18);
+  ctx.fill();
+  hit(x, y, cardW, cardH, () => {});
+  ctx.fillStyle = '#1c2a24';
+  ctx.font = '700 24px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('制作正确', x + cardW / 2, y + 40);
+  ctx.textAlign = 'left';
+  picture(`assets/products/${engine.variant.levelId.toLowerCase()}.webp`, x + (cardW - 96) / 2, y + 56, 96, 96, 16);
+  ctx.fillStyle = '#5d6f66';
+  ctx.font = '400 14px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`${engine.variant.productName} · ${engine.variant.size}`, x + cardW / 2, y + 176);
+  ctx.textAlign = 'left';
+  paintButton(x + 24, y + cardH - 100, cardW - 48, 40, '再做一杯', '#1a2e28', '#fff8ee', () => {
+    leaveBlend();
+    engine.reset();
+    closeDose();
+    state.scroll = 0;
+    state.focusToken = '';
+    state.shakeUntil = 0;
+  });
+  paintButton(x + 24, y + cardH - 52, cardW - 48, 40, '返回选关', '#efe6d8', '#1c2a24', goHome);
 }
 
 function paintPlay() {
   const engine = state.engine;
-  const step = engine.currentStep;
-  paintBackground();
-
-  ctx.fillStyle = '#1a2e28';
-  roundRect(16, 28, 72, 34, 10);
-  ctx.fill();
-  ctx.fillStyle = '#fff8ee';
-  ctx.font = '600 14px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('返回', 52, 50);
-  ctx.textAlign = 'left';
-  hit(16, 28, 72, 34, () => {
-    state.engine = null;
-    state.screen = 'home';
-  });
-
-  ctx.fillStyle = '#1c2a24';
-  ctx.font = '700 22px sans-serif';
-  ctx.fillText(engine.variant.productName, 100, 44);
-  ctx.font = '400 13px sans-serif';
-  ctx.fillStyle = '#5d6f66';
-  ctx.fillText(`${engine.variant.size} · ${engine.stepIndex + 1}/${engine.machine.steps.length} ${step.stepName}`, 100, 66);
-
-  ctx.fillStyle = 'rgba(255,252,247,0.94)';
-  roundRect(16, 96, W - 32, 132, 18);
-  ctx.fill();
-  ctx.fillStyle = '#c4782c';
-  ctx.font = '600 13px sans-serif';
-  ctx.fillText(step.stepName, 32, 124);
-  ctx.fillStyle = '#1c2a24';
-  ctx.font = '400 15px sans-serif';
-  const lines = wrap(step.correctAction || '', W - 64);
-  lines.slice(0, 3).forEach((line, i) => ctx.fillText(line, 32, 152 + i * 22));
-
-  if (engine.lastMessage) {
-    ctx.fillStyle = engine.lastTone === 'error' ? '#c4473a' : '#2f8f62';
-    ctx.font = '500 14px sans-serif';
-    ctx.fillText(engine.lastMessage, 32, 214);
-  }
-
-  if (step.expected.type === 'selectCup') {
-    ctx.fillStyle = '#1c2a24';
-    ctx.font = '600 16px sans-serif';
-    ctx.fillText('选择杯子', 22, 268);
-    cups.forEach((cup, index) => {
-      const y = 284 + index * 58;
-      const picked = engine.cupId === cup.id;
-      ctx.fillStyle = picked ? '#1a2e28' : 'rgba(255,252,247,0.94)';
-      roundRect(16, y, W - 32, 48, 14);
-      ctx.fill();
-      ctx.fillStyle = picked ? '#fff8ee' : '#1c2a24';
-      ctx.font = '600 16px sans-serif';
-      ctx.fillText(cup.name, 32, y + 30);
-      if (!picked) {
-        hit(16, y, W - 32, 48, () => {
-          engine.selectCup(cup.id);
-        });
-      }
-    });
-    return;
-  }
-
-  ctx.fillStyle = '#5d6f66';
-  ctx.font = '400 14px sans-serif';
-  const note = wrap('贴杯之后的操作台还在从 H5 接到这里，判定仍用同一套规则。', W - 44);
-  note.forEach((line, i) => ctx.fillText(line, 22, 280 + i * 22));
+  const boxes = layout();
+  paintBackground('assets/bg/counter.webp');
+  paintRail(boxes.rail, engine);
+  paintDeck(boxes.deck, engine);
+  paintDose();
+  paintFinish();
 }
 
 function render() {
+  if (rendering) {
+    renderQueued = true;
+    return;
+  }
+  rendering = true;
   state.buttons = [];
-  ctx.clearRect(0, 0, W, H);
+  state.deck = null;
+  ctx.clearRect(0, 0, view.width, view.height);
   if (state.screen === 'play' && state.engine) paintPlay();
   else paintHome();
+  rendering = false;
+  if (Date.now() < state.shakeUntil) queueShake();
+  if (renderQueued) {
+    renderQueued = false;
+    render();
+  }
 }
 
-function loadPhotos() {
-  products.forEach((product) => {
-    const img = wx.createImage();
-    img.onload = () => {
-      photos[product.id] = img;
-      if (state.screen === 'home') render();
-    };
-    img.src = product.image;
-  });
+function setSliderFromX(x) {
+  const item = activeSliderItem();
+  const track = state.sliderTrack;
+  if (!item || !track) return;
+  const ratio = clamp((x - track.x) / track.w, 0, 1);
+  state.sliderValue = snapSliderValue(item, item.min + ratio * (item.max - item.min));
+  state.doseError = '';
+}
+
+function pointOf(touch) {
+  return {
+    x: touch.clientX ?? touch.x,
+    y: touch.clientY ?? touch.y,
+  };
 }
 
 wx.onTouchStart((event) => {
-  const touch = event.touches[0];
-  const x = touch.clientX;
-  const y = touch.clientY;
-  const button = state.buttons.find((item) => x >= item.x && x <= item.x + item.w && y >= item.y && y <= item.y + item.h);
-  if (!button) return;
-  button.onTap();
+  const point = pointOf(event.touches[0]);
+  gesture = { x: point.x, y: point.y, scroll0: state.scroll, moved: false, slider: false };
+  const track = state.sliderTrack;
+  if (track && state.dose) {
+    const onTrack = point.x >= track.x - 12
+      && point.x <= track.x + track.w + 12
+      && point.y >= track.y
+      && point.y <= track.y + track.h;
+    if (onTrack) {
+      gesture.slider = true;
+      setSliderFromX(point.x);
+      render();
+    }
+  }
+});
+
+wx.onTouchMove((event) => {
+  if (!gesture) return;
+  const point = pointOf(event.touches[0]);
+  if (Math.abs(point.x - gesture.x) + Math.abs(point.y - gesture.y) > 8) gesture.moved = true;
+  if (gesture.slider) {
+    setSliderFromX(point.x);
+    render();
+    return;
+  }
+  const deck = state.deck;
+  const inDeck = deck
+    && gesture.x >= deck.x
+    && gesture.x <= deck.x + deck.w
+    && gesture.y >= deck.y
+    && gesture.y <= deck.y + deck.h;
+  if (gesture.moved && state.screen === 'play' && !state.dose && !state.engine?.finished && inDeck) {
+    state.scroll = clamp(gesture.scroll0 + (gesture.y - point.y), 0, state.scrollMax);
+    render();
+  }
+});
+
+function endGesture() {
+  if (!gesture) return;
+  if (!gesture.moved && !gesture.slider) {
+    const button = [...state.buttons].reverse().find((item) => hits(item, gesture.x, gesture.y));
+    if (button?.onTap) button.onTap();
+  }
+  gesture = null;
+  render();
+}
+
+wx.onTouchEnd(endGesture);
+wx.onTouchCancel(() => {
+  gesture = null;
   render();
 });
 
-wx.onWindowResize?.(() => render());
+if (typeof wx.onWindowResize === 'function') {
+  wx.onWindowResize(() => {
+    measure();
+    render();
+  });
+}
 
-loadPhotos();
+measure();
 render();
