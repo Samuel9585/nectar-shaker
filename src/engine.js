@@ -16,8 +16,12 @@ export function findStepMachine(config, levelId, size) {
 
 export function formatAmount(value, item) {
   const unit = item.unitLabel || item.unit || '';
-  const n = Number.isInteger(value) ? String(value) : String(value);
-  return `${n}${unit}`;
+  return formatMeasure(value, unit);
+}
+
+export function formatMeasure(value, unit = '') {
+  const n = Math.round(Number(value) * 1000) / 1000;
+  return `${Number.isInteger(n) ? String(n) : String(n)}${unit}`;
 }
 
 export function isSliderOnTarget(item, value) {
@@ -179,6 +183,53 @@ export class DrinkGameEngine {
   }
 
   /**
+   * 弹窗一次选定小料份数。份数不对只提示，不记入杯中。
+   */
+  confirmPortion(materialId, clicks) {
+    const step = this.currentStep;
+    const expected = step?.expected;
+    if (!expected || expected.type !== 'addSequence') {
+      return this._fail('当前步骤不能添加物料');
+    }
+
+    const item = this.currentItem;
+    if (!item) {
+      return this._fail('本步物料已加齐', 'error');
+    }
+    if (materialId !== item.materialId) {
+      const hint =
+        expected.target === '出品杯' ? '杯底添加错误，请重新选择' : '添加错误，请重新选择';
+      return this._fail(hint, 'error');
+    }
+    if (item.interaction !== 'click') {
+      return this._fail('该物料请使用滑块调节用量', 'error');
+    }
+
+    const n = Math.round(Number(clicks));
+    if (!Number.isInteger(n) || n < 1) {
+      return this._fail('请选择加入量', 'error');
+    }
+    if (n !== item.clicksNeeded) {
+      const need = formatMeasure(item.totalAmount, item.unit || '');
+      return this._fail(`用量不准，请调整到 ${need}`, 'error');
+    }
+
+    this.clickCount = n;
+    const name = this.materialMap[materialId]?.name || materialId;
+    const amt = formatMeasure(item.totalAmount, item.unit || '');
+    return this._completeCurrentItem(
+      {
+        materialId,
+        interaction: 'click',
+        clicks: n,
+        amount: item.totalAmount,
+        unit: item.unit,
+      },
+      `${name} ${amt} ✔`
+    );
+  }
+
+  /**
    * 滑块确认。exactMatch / 拖到目标时 UI 可 auto=true 自动提交。
    */
   confirmSlider(materialId, value, { auto = false } = {}) {
@@ -292,7 +343,7 @@ export class DrinkGameEngine {
       max: expected.max ?? 700,
       target: expected.amountTarget ?? expected.fillLineCc,
       toleranceSteps: 0,
-      unitLabel: 'ml',
+      unitLabel: 'cc',
     };
     const snapped = snapSliderValue(item, value);
     if (!isSliderOnTarget(item, snapped)) {
