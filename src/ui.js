@@ -489,22 +489,18 @@ export class GameApp {
           </button>`;
       })
       .join('');
-    const baseLayers = e.baseAdded
-      .map(
-        (x, i) =>
-          `<div class="layer" style="--c:${MAT_COLORS[x.materialId]};--i:${i}">${shownName(x.materialId, mats[x.materialId]?.name)}</div>`
-      )
+    const layerMarkup = (x, i, { crest = false } = {}) => {
+      const label =
+        x.interaction === 'slider'
+          ? `${shownName(x.materialId, mats[x.materialId]?.name)} ${x.amount}${x.unit || ''}`
+          : shownName(x.materialId, mats[x.materialId]?.name);
+      return `<div class="layer${crest ? ' crest' : ''}" style="--c:${MAT_COLORS[x.materialId]};--i:${i}">${label}</div>`;
+    };
+    const serveItems = [...e.baseAdded, ...(e.poured ? e.mixAdded : [])];
+    const serveFillHtml = serveItems
+      .map((x, i) => layerMarkup(x, i, { crest: i === serveItems.length - 1 }))
       .join('');
-    const mixLayers = e.mixAdded
-      .map((x, i) => {
-        const label =
-          x.interaction === 'slider'
-            ? `${shownName(x.materialId, mats[x.materialId]?.name)} ${x.amount}${x.unit || ''}`
-            : shownName(x.materialId, mats[x.materialId]?.name);
-        return `<div class="layer" style="--c:${MAT_COLORS[x.materialId]};--i:${i}">${label}</div>`;
-      })
-      .join('');
-    const serveFillHtml = `${baseLayers}${e.poured ? mixLayers : ''}`;
+    const mixLayers = e.mixAdded.map((x, i) => layerMarkup(x, i)).join('');
     const mixIceHtml = e.iceFilled && !e.poured ? `<div class="ice">❄ ${v.fillLineCc}cc</div>` : '';
     const mixFillHtml = `${!e.poured ? mixLayers : ''}${mixIceHtml}`;
     const serveFillCount = e.baseAdded.length + (e.poured ? e.mixAdded.length : 0);
@@ -573,7 +569,7 @@ export class GameApp {
                     width: 140,
                     height: 180,
                   })}
-                  <div class="fill-stage"><div class="fill" data-count="${serveFillCount}">${serveFillHtml}</div></div>
+                  <div class="fill-stage"><div class="fill${serveItems.length >= 3 ? ' mounding' : ''}" data-count="${serveFillCount}">${serveFillHtml}</div></div>
                   <div class="splash" aria-hidden="true"></div>
                 </div>
               </div>
