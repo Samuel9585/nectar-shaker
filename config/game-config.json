@@ -622,8 +622,8 @@
       "step": 5,
       "min": 5,
       "max": 700,
-      "unit": "ml",
-      "unitLabel": "ml",
+      "unit": "cc",
+      "unitLabel": "cc",
       "tool": "冰铲",
       "note": "滑块最高700cc，滑到液位线",
       "inUse": true
@@ -1166,7 +1166,7 @@
             "step": 5,
             "min": 5,
             "max": 700,
-            "unitLabel": "ml",
+            "unitLabel": "cc",
             "amountTarget": 400
           },
           "errorHint": "未到液位线→不能进入下一步：请加冰至400cc"
@@ -1337,7 +1337,7 @@
             "step": 5,
             "min": 5,
             "max": 700,
-            "unitLabel": "ml",
+            "unitLabel": "cc",
             "amountTarget": 550
           },
           "errorHint": "未到液位线→不能进入下一步：请加冰至550cc"
@@ -1477,7 +1477,7 @@
             "step": 5,
             "min": 5,
             "max": 700,
-            "unitLabel": "ml",
+            "unitLabel": "cc",
             "amountTarget": 400
           },
           "errorHint": "未到液位线→不能进入下一步：请加冰至400cc"
@@ -1616,7 +1616,7 @@
             "step": 5,
             "min": 5,
             "max": 700,
-            "unitLabel": "ml",
+            "unitLabel": "cc",
             "amountTarget": 550
           },
           "errorHint": "未到液位线→不能进入下一步：请加冰至550cc"

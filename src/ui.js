@@ -1,6 +1,7 @@
 import {
   DrinkGameEngine,
   formatAmount,
+  formatMeasure,
   isSliderOnTarget,
   snapSliderValue,
 } from './engine.js';
@@ -269,6 +270,7 @@ export class GameApp {
     this.pouring = false;
     this.sliderValue = null;
     this.pickedMatId = null;
+    this.dose = null;
     this._fxBusy = false;
   }
 
@@ -280,6 +282,7 @@ export class GameApp {
   clearModal() {
     document.body.classList.remove('modal-open');
     document.getElementById('result-modal')?.remove();
+    document.getElementById('dose-modal')?.remove();
   }
 
   mountModal(modalHtml) {
@@ -502,7 +505,7 @@ export class GameApp {
       })
       .join('');
     const serveFillHtml = `${baseLayers}${e.poured ? mixLayers : ''}`;
-    const mixIceHtml = e.iceFilled && !e.poured ? `<div class="ice">❄ ${v.fillLineCc}</div>` : '';
+    const mixIceHtml = e.iceFilled && !e.poured ? `<div class="ice">❄ ${v.fillLineCc}cc</div>` : '';
     const mixFillHtml = `${!e.poured ? mixLayers : ''}${mixIceHtml}`;
     const serveFillCount = e.baseAdded.length + (e.poured ? e.mixAdded.length : 0);
     const mixFillCount = (!e.poured ? e.mixAdded.length : 0) + (e.iceFilled && !e.poured ? 1 : 0);
@@ -513,12 +516,12 @@ export class GameApp {
         ? '请在台面自己选取正确杯子并贴杯'
         : step.expected.type === 'addSequence'
           ? current
-            ? '请在右侧台面自己点选物料，不要依赖高亮提示'
+            ? '请在右侧台面点选物料，在弹窗中选择加入量'
             : step.expected.requireStir && !e.stirDone
               ? '物料已齐，请搅拌均匀'
               : '本步物料已完成'
           : step.expected.type === 'fillIce'
-            ? `请在台面点选冰块，再拖滑块至 ${step.expected.fillLineCc}cc`
+            ? `请在台面点选冰块，在弹窗中加至 ${step.expected.fillLineCc}cc`
             : step.expected.type === 'shake'
               ? `点一下雪克杯 = 摇满 ${step.expected.count} 下`
               : step.expected.type === 'blend'
@@ -620,6 +623,7 @@ export class GameApp {
     this.bindStation();
     this.fitStationLayout();
     this.restoreStationScroll(keepScroll);
+    if (e.finished) this.dose = null;
     this.mountModal(
       e.finished
         ? `<div class="modal show" id="result-modal" role="dialog" aria-modal="true">
@@ -638,6 +642,7 @@ export class GameApp {
         </div>`
         : ''
     );
+    this.mountDoseModal();
   }
 
   fitStationLayout() {
@@ -738,52 +743,32 @@ export class GameApp {
     if (ex.type === 'addSequence') {
       return ex.items.map((it, i) => `${i + 1}. ${describeItem(it, mats)}`).join(' → ');
     }
-    if (ex.type === 'fillIce') return `冰块滑块拖到 ${ex.fillLineCc}cc（最高 700cc）后确认`;
+    if (ex.type === 'fillIce') return `冰块在弹窗中加到 ${ex.fillLineCc}cc（最高 700cc）后确认`;
     if (ex.type === 'shake') return `点一下雪克 = 摇满 ${ex.count} 下`;
     if (ex.type === 'blend') return `启动冰沙机 ${ex.gear} 档打碎`;
     if (ex.type === 'pour') return `将 ${ex.from} 倒入 ${ex.to}`;
     return '';
   }
 
-  renderFillPanel(step) {
-    const e = this.engine;
-    if (step.expected.type !== 'fillIce' || e.iceFilled) return '';
-    if (this.pickedMatId !== step.expected.materialId) {
-      return `
-        <div class="interact-panel compact">
-          <h3>请在台面点选冰块</h3>
-          <p class="pick-hint">自己找到定容区的冰块，点中后再调液位</p>
-        </div>`;
-    }
-    const ex = step.expected;
-    const item = {
+  iceSliderItem(ex) {
+    return {
       materialId: ex.materialId,
       step: ex.step ?? 5,
       min: ex.min ?? 5,
       max: ex.max ?? 700,
       target: ex.amountTarget ?? ex.fillLineCc,
-      unitLabel: 'ml',
+      unitLabel: 'cc',
+      toleranceSteps: 0,
     };
-    if (this.sliderValue == null || this._sliderFor !== 'fill-ice') {
-      this.sliderValue = item.min;
-      this._sliderFor = 'fill-ice';
-    }
-    const val = snapSliderValue(item, this.sliderValue);
-    this.sliderValue = val;
-    const onTarget = isSliderOnTarget(item, val);
+  }
+
+  renderFillPanel(step) {
+    const e = this.engine;
+    if (step.expected.type !== 'fillIce' || e.iceFilled) return '';
     return `
-      <div class="interact-panel slider-panel fill-ice compact">
-        <h3>冰块 · 液位 ${ex.fillLineCc}cc</h3>
-        <div class="slider-readout ${onTarget ? 'on-target' : ''}">
-          <span class="cur-val" id="slider-cur">${val}ml</span>
-          ${onTarget ? '<span class="ok-tag">✔</span>' : ''}
-        </div>
-        <div class="slider-row">
-          <button type="button" class="btn tiny" id="btn-slider-dec">−</button>
-          <input type="range" id="amount-slider" min="${item.min}" max="${item.max}" step="${item.step}" value="${val}" />
-          <button type="button" class="btn tiny" id="btn-slider-inc">＋</button>
-        </div>
-        <button type="button" class="btn action" id="btn-fill-confirm">确认加冰</button>
+      <div class="interact-panel compact">
+        <h3>请在台面点选冰块</h3>
+        <p class="pick-hint">点中后在弹窗里加到 ${step.expected.fillLineCc}cc</p>
       </div>`;
   }
 
@@ -813,53 +798,20 @@ export class GameApp {
       return `<div class="interact-panel"><ul class="item-check">${checklist}</ul></div>`;
     }
 
-    const picked = this.pickedMatId === item.materialId;
-    const name = mats[item.materialId]?.name || item.materialId;
-    const tool = toolFor(item.materialId);
-
     if (item.interaction === 'click') {
       return `
         <div class="interact-panel compact">
-          <h3>${picked ? `${tool.label}${tool.verb}${shownName(item.materialId, name)} · ${e.clickCount}/${item.clicksNeeded}` : '请在右侧台面点选小料'}</h3>
+          <h3>请在右侧台面点选小料</h3>
           <ul class="item-check desk-only">${checklist}</ul>
-          <p class="pick-hint">${picked ? '继续在台面点选同一小料完成舀取' : '自己判断该加哪一种，点中盆口即可'}</p>
+          <p class="pick-hint">点中后在弹窗里选择加入量</p>
         </div>`;
     }
-
-    if (!picked) {
-      return `
-        <div class="interact-panel compact">
-          <h3>请在右侧台面点选液体物料</h3>
-          <ul class="item-check desk-only">${checklist}</ul>
-          <p class="pick-hint">自己判断该加哪一种，点中后再调用量</p>
-        </div>`;
-    }
-
-    if (this.sliderValue == null || this._sliderFor !== item.materialId) {
-      this.sliderValue = item.min;
-      this._sliderFor = item.materialId;
-    }
-    const val = snapSliderValue(item, this.sliderValue);
-    this.sliderValue = val;
-    const onTarget = isSliderOnTarget(item, val);
-    const need = formatAmount(item.target, item);
-    const isSugar = item.materialId === 'M31';
 
     return `
-      <div class="interact-panel slider-panel compact ${isSugar ? 'sugar' : ''}">
-        <h3>${shownName(item.materialId, name)} · 调至 ${need}</h3>
+      <div class="interact-panel compact">
+        <h3>请在右侧台面点选液体物料</h3>
         <ul class="item-check desk-only">${checklist}</ul>
-        <div class="slider-readout ${onTarget ? 'on-target' : ''}">
-          <span class="cur-val" id="slider-cur">${formatAmount(val, item)}</span>
-          ${onTarget ? '<span class="ok-tag">✔</span>' : ''}
-        </div>
-        <div class="slider-row">
-          <button type="button" class="btn tiny" id="btn-slider-dec">−</button>
-          <input type="range" id="amount-slider"
-            min="${item.min}" max="${item.max}" step="${item.step}" value="${val}" />
-          <button type="button" class="btn tiny" id="btn-slider-inc">＋</button>
-        </div>
-        <button type="button" class="btn action" id="btn-slider-confirm" data-mat="${item.materialId}">确认加入</button>
+        <p class="pick-hint">点中后在弹窗里选择用量</p>
       </div>`;
   }
 
@@ -894,6 +846,7 @@ export class GameApp {
   bindStation() {
     const e = this.engine;
     this.root.querySelector('#btn-home')?.addEventListener('click', () => {
+      this.dose = null;
       this.clearModal();
       this.renderHome();
     });
@@ -901,6 +854,7 @@ export class GameApp {
       const r = e.discard();
       this.sliderValue = null;
       this.pickedMatId = null;
+      this.dose = null;
       this.blendProgress = 0;
       this.applyResult(r);
     });
@@ -926,6 +880,7 @@ export class GameApp {
         if (step.expected.type === 'fillIce') {
           if (matId !== 'M45') {
             this.pickedMatId = null;
+            this.dose = null;
             this.applyResult({
               ok: false,
               advanced: false,
@@ -935,13 +890,7 @@ export class GameApp {
             });
             return;
           }
-          this.pickedMatId = matId;
-          this.renderStation();
-          requestAnimationFrame(() => {
-            this.root.querySelector('.fill-ice')?.classList.add('nudge');
-            setTimeout(() => this.root.querySelector('.fill-ice')?.classList.remove('nudge'), 320);
-            this.root.querySelector('#amount-slider')?.focus();
-          });
+          this.openDose({ kind: 'ice', matId });
           return;
         }
 
@@ -956,29 +905,30 @@ export class GameApp {
           return;
         }
 
-        if (item?.interaction === 'click' && matId === item.materialId) {
-          this.pickedMatId = matId;
-          this.applyResult(e.clickAdd(matId, step.expected.target), {
-            fromEl: btn,
-            matId,
-            toMixer: step.expected.target !== '出品杯',
-          });
+        if (item?.interaction === 'click') {
+          const mat = this.config.materials.find((m) => m.id === matId);
+          if (!mat || mat.interaction !== 'click') {
+            this.dose = null;
+            this.pickedMatId = null;
+            this.applyResult(e.clickAdd(matId, step.expected.target), {
+              fromEl: btn,
+              matId,
+              toMixer: step.expected.target !== '出品杯',
+            });
+            return;
+          }
+          this.openDose({ kind: 'portion', matId, clicks: 1 });
           return;
         }
 
         if (item?.interaction === 'slider') {
           if (matId !== item.materialId) {
+            this.dose = null;
             this.pickedMatId = null;
             this.applyResult(e.clickAdd(matId, step.expected.target));
             return;
           }
-          this.pickedMatId = matId;
-          this.renderStation();
-          requestAnimationFrame(() => {
-            this.root.querySelector('.slider-panel')?.classList.add('nudge');
-            setTimeout(() => this.root.querySelector('.slider-panel')?.classList.remove('nudge'), 320);
-            this.root.querySelector('#amount-slider')?.focus();
-          });
+          this.openDose({ kind: 'slider', matId });
           return;
         }
 
@@ -997,79 +947,6 @@ export class GameApp {
       setTimeout(() => this.root.querySelector('.vessel.mix')?.classList.remove('stirring'), 520);
       this.applyResult(e.stir());
     });
-
-    const slider = this.root.querySelector('#amount-slider');
-    const item = e.currentItem;
-    const fillEx = e.currentStep.expected?.type === 'fillIce' ? e.currentStep.expected : null;
-    const sliderItem = fillEx
-      ? {
-          materialId: fillEx.materialId,
-          step: fillEx.step ?? 5,
-          min: fillEx.min ?? 5,
-          max: fillEx.max ?? 700,
-          target: fillEx.amountTarget ?? fillEx.fillLineCc,
-          unitLabel: 'ml',
-          toleranceSteps: 0,
-        }
-      : item?.interaction === 'slider'
-        ? item
-        : null;
-
-    if (slider && sliderItem) {
-      const sync = (raw) => {
-        const val = snapSliderValue(sliderItem, raw);
-        this.sliderValue = val;
-        const cur = this.root.querySelector('#slider-cur');
-        const readout = this.root.querySelector('.slider-readout');
-        if (cur) cur.textContent = formatAmount(val, sliderItem);
-        if (readout) readout.classList.toggle('on-target', isSliderOnTarget(sliderItem, val));
-        const tag = this.root.querySelector('.ok-tag');
-        if (isSliderOnTarget(sliderItem, val)) {
-          if (!tag && readout) {
-            const span = document.createElement('span');
-            span.className = 'ok-tag';
-            span.textContent = fillEx ? '✔ 已到液位线，请确认' : '✔ 已对准，请确认加入';
-            readout.appendChild(span);
-          }
-          this.root.querySelector('#btn-slider-confirm')?.classList.add('ready-pulse');
-          this.root.querySelector('#btn-fill-confirm')?.classList.add('ready-pulse');
-        } else {
-          if (tag) tag.remove();
-          this.root.querySelector('#btn-slider-confirm')?.classList.remove('ready-pulse');
-          this.root.querySelector('#btn-fill-confirm')?.classList.remove('ready-pulse');
-        }
-      };
-
-      slider.addEventListener('input', () => sync(slider.value));
-      this.root.querySelector('#btn-slider-dec')?.addEventListener('click', (ev) => {
-        this.pulsePress(ev.currentTarget);
-        sync(Number(this.sliderValue) - sliderItem.step);
-        slider.value = this.sliderValue;
-      });
-      this.root.querySelector('#btn-slider-inc')?.addEventListener('click', (ev) => {
-        this.pulsePress(ev.currentTarget);
-        sync(Number(this.sliderValue) + sliderItem.step);
-        slider.value = this.sliderValue;
-      });
-      this.root.querySelector('#btn-slider-confirm')?.addEventListener('click', (ev) => {
-        this.pulsePress(ev.currentTarget);
-        const shelfBtn = this.root.querySelector(`[data-mat="${item.materialId}"]`);
-        this.applyResult(e.confirmSlider(item.materialId, this.sliderValue, { auto: false }), {
-          fromEl: shelfBtn || ev.currentTarget,
-          matId: item.materialId,
-          toMixer: e.currentStep.expected.target !== '出品杯',
-        });
-      });
-      this.root.querySelector('#btn-fill-confirm')?.addEventListener('click', (ev) => {
-        this.pulsePress(ev.currentTarget);
-        const shelfBtn = this.root.querySelector(`[data-mat="${fillEx.materialId}"]`);
-        this.applyResult(e.confirmFillSlider(fillEx.materialId, this.sliderValue), {
-          fromEl: shelfBtn || ev.currentTarget,
-          matId: fillEx.materialId,
-          toMixer: true,
-        });
-      });
-    }
 
     this.root.querySelector('#btn-shake')?.addEventListener('click', (ev) => {
       if (this._fxBusy) return;
@@ -1115,6 +992,289 @@ export class GameApp {
         this._fxBusy = false;
       }
       this.applyResult(e.pour());
+    });
+  }
+
+  openDose(dose) {
+    this.dose = dose;
+    this.pickedMatId = dose.matId;
+    if (dose.kind === 'ice') {
+      const item = this.iceSliderItem(this.engine.currentStep.expected);
+      if (this.sliderValue == null || this._sliderFor !== 'fill-ice') {
+        this.sliderValue = item.min;
+        this._sliderFor = 'fill-ice';
+      }
+    } else if (dose.kind === 'slider') {
+      const item = this.engine.currentItem;
+      if (item && (this.sliderValue == null || this._sliderFor !== dose.matId)) {
+        this.sliderValue = item.min;
+        this._sliderFor = dose.matId;
+      }
+    }
+    this.renderStation();
+  }
+
+  closeDose() {
+    this.dose = null;
+    this.pickedMatId = null;
+    this.sliderValue = null;
+    this._sliderFor = null;
+    this.renderStation();
+  }
+
+  portionSpec(matId) {
+    const mat = this.config.materials.find((m) => m.id === matId);
+    const item = this.engine.currentItem;
+    const recipe = item && item.materialId === matId && item.interaction === 'click' ? item : null;
+    return {
+      increment: recipe?.clickIncrement ?? mat?.step ?? 0.5,
+      unit: recipe?.unit || mat?.unit || '',
+      maxClicks: 8,
+      name: shownName(matId, mat?.name || matId),
+    };
+  }
+
+  doseShell(title, sub, body, photoHtml = '') {
+    return `<div class="modal show" id="dose-modal" role="dialog" aria-modal="true" aria-labelledby="dose-title">
+      <div class="modal-card dose">
+        ${photoHtml}
+        <h2 id="dose-title">${title}</h2>
+        <p class="dose-sub">${sub}</p>
+        ${body}
+      </div>
+    </div>`;
+  }
+
+  sliderDoseBody(item, { confirmId, confirmLabel, onTargetNote }) {
+    const val = snapSliderValue(item, this.sliderValue ?? item.min);
+    this.sliderValue = val;
+    const onTarget = isSliderOnTarget(item, val);
+    return `
+      <div class="slider-readout ${onTarget ? 'on-target' : ''}">
+        <span class="cur-val" id="slider-cur">${formatAmount(val, item)}</span>
+        ${onTarget ? `<span class="ok-tag">${onTargetNote}</span>` : ''}
+      </div>
+      <div class="slider-row">
+        <button type="button" class="btn tiny" id="btn-slider-dec" aria-label="减少">−</button>
+        <input type="range" id="amount-slider" min="${item.min}" max="${item.max}" step="${item.step}" value="${val}" />
+        <button type="button" class="btn tiny" id="btn-slider-inc" aria-label="增加">＋</button>
+      </div>
+      <p class="dose-error" id="dose-error" role="alert"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="dose-cancel">取消</button>
+        <button type="button" class="btn action" id="${confirmId}">${confirmLabel}</button>
+      </div>`;
+  }
+
+  renderDoseModal() {
+    const dose = this.dose;
+    if (!dose || this.engine.finished) return '';
+    if (dose.kind === 'portion') {
+      const spec = this.portionSpec(dose.matId);
+      const clicks = Math.min(spec.maxClicks, Math.max(1, dose.clicks || 1));
+      dose.clicks = clicks;
+      const tool = toolFor(dose.matId);
+      const photo = `<div class="dose-photo">${pictureTag(materialImage(dose.matId), {
+        alt: spec.name,
+        loading: 'eager',
+        width: 96,
+        height: 96,
+      })}</div>`;
+      const body = `
+        <div class="dose-stepper">
+          <button type="button" class="btn tiny" id="dose-dec" aria-label="减少" ${clicks <= 1 ? 'disabled' : ''}>−</button>
+          <span class="dose-amount" id="dose-amount">${formatMeasure(clicks * spec.increment, spec.unit)}</span>
+          <button type="button" class="btn tiny" id="dose-inc" aria-label="增加" ${clicks >= spec.maxClicks ? 'disabled' : ''}>＋</button>
+        </div>
+        <p class="dose-error" id="dose-error" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" id="dose-cancel">取消</button>
+          <button type="button" class="btn action" id="dose-confirm">确认加入</button>
+        </div>`;
+      return this.doseShell(spec.name, `${tool.label}${tool.verb} · 每次 ${formatMeasure(spec.increment, spec.unit)}`, body, photo);
+    }
+    if (dose.kind === 'slider') {
+      const item = this.engine.currentItem;
+      if (!item || item.interaction !== 'slider') return '';
+      const name = shownName(item.materialId, this.engine.materialMap[item.materialId]?.name || item.materialId);
+      const photo = `<div class="dose-photo">${pictureTag(materialImage(item.materialId), {
+        alt: name,
+        loading: 'eager',
+        width: 96,
+        height: 96,
+      })}</div>`;
+      return this.doseShell(
+        name,
+        `调至 ${formatAmount(item.target, item)}`,
+        this.sliderDoseBody(item, {
+          confirmId: 'btn-slider-confirm',
+          confirmLabel: '确认加入',
+          onTargetNote: '✔ 已对准，请确认加入',
+        }),
+        photo
+      );
+    }
+    if (dose.kind === 'ice') {
+      const ex = this.engine.currentStep.expected;
+      if (!ex || ex.type !== 'fillIce') return '';
+      const item = this.iceSliderItem(ex);
+      const photo = `<div class="dose-photo">${pictureTag(materialImage(ex.materialId), {
+        alt: '冰块',
+        loading: 'eager',
+        width: 96,
+        height: 96,
+      })}</div>`;
+      return this.doseShell(
+        '冰块',
+        `液位 ${ex.fillLineCc}cc · 最高 ${item.max}cc`,
+        this.sliderDoseBody(item, {
+          confirmId: 'btn-fill-confirm',
+          confirmLabel: '确认加冰',
+          onTargetNote: '✔ 已到液位线，请确认',
+        }),
+        photo
+      );
+    }
+    return '';
+  }
+
+  mountDoseModal() {
+    document.getElementById('dose-modal')?.remove();
+    const html = this.renderDoseModal();
+    if (!html) {
+      if (!document.getElementById('result-modal')) document.body.classList.remove('modal-open');
+      return;
+    }
+    document.body.insertAdjacentHTML('beforeend', html);
+    document.body.classList.add('modal-open');
+    this.bindDoseModal(document.getElementById('dose-modal'));
+  }
+
+  showDoseError(message) {
+    const el = document.getElementById('dose-error');
+    if (el) el.textContent = message;
+    playFeedback('error');
+  }
+
+  acceptDose(result, matId, toMixer) {
+    if (!result.ok) {
+      this.showDoseError(result.message);
+      return;
+    }
+    const fromEl = this.root.querySelector(`[data-mat="${matId}"]`);
+    this.dose = null;
+    this.pickedMatId = null;
+    this.sliderValue = null;
+    this._sliderFor = null;
+    document.getElementById('dose-modal')?.remove();
+    if (!document.getElementById('result-modal')) document.body.classList.remove('modal-open');
+    this.applyResult(result, {
+      fromEl,
+      matId,
+      toMixer,
+    });
+  }
+
+  bindDoseModal(modal) {
+    if (!modal) return;
+    const e = this.engine;
+    const dose = this.dose;
+    modal.querySelector('#dose-cancel')?.addEventListener('click', () => this.closeDose());
+    modal.addEventListener('click', (ev) => {
+      if (ev.target === modal) this.closeDose();
+    });
+    modal.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') this.closeDose();
+    });
+
+    if (dose?.kind === 'portion') {
+      const spec = this.portionSpec(dose.matId);
+      const paint = () => {
+        const clicks = Math.min(spec.maxClicks, Math.max(1, dose.clicks || 1));
+        dose.clicks = clicks;
+        const amount = modal.querySelector('#dose-amount');
+        if (amount) amount.textContent = formatMeasure(clicks * spec.increment, spec.unit);
+        const dec = modal.querySelector('#dose-dec');
+        const inc = modal.querySelector('#dose-inc');
+        if (dec) dec.disabled = clicks <= 1;
+        if (inc) inc.disabled = clicks >= spec.maxClicks;
+        const err = modal.querySelector('#dose-error');
+        if (err) err.textContent = '';
+      };
+      modal.querySelector('#dose-dec')?.addEventListener('click', (ev) => {
+        this.pulsePress(ev.currentTarget);
+        dose.clicks = (dose.clicks || 1) - 1;
+        paint();
+      });
+      modal.querySelector('#dose-inc')?.addEventListener('click', (ev) => {
+        this.pulsePress(ev.currentTarget);
+        dose.clicks = (dose.clicks || 1) + 1;
+        paint();
+      });
+      modal.querySelector('#dose-confirm')?.addEventListener('click', (ev) => {
+        this.pulsePress(ev.currentTarget);
+        const target = e.currentStep.expected?.target;
+        this.acceptDose(e.confirmPortion(dose.matId, dose.clicks), dose.matId, target !== '出品杯');
+      });
+      return;
+    }
+
+    const fillEx = dose?.kind === 'ice' ? e.currentStep.expected : null;
+    const sliderItem = fillEx?.type === 'fillIce'
+      ? this.iceSliderItem(fillEx)
+      : e.currentItem?.interaction === 'slider'
+        ? e.currentItem
+        : null;
+    const slider = modal.querySelector('#amount-slider');
+    if (!slider || !sliderItem) return;
+
+    const sync = (raw) => {
+      const val = snapSliderValue(sliderItem, raw);
+      this.sliderValue = val;
+      const cur = modal.querySelector('#slider-cur');
+      const readout = modal.querySelector('.slider-readout');
+      if (cur) cur.textContent = formatAmount(val, sliderItem);
+      if (readout) readout.classList.toggle('on-target', isSliderOnTarget(sliderItem, val));
+      const tag = modal.querySelector('.ok-tag');
+      if (isSliderOnTarget(sliderItem, val)) {
+        if (!tag && readout) {
+          const span = document.createElement('span');
+          span.className = 'ok-tag';
+          span.textContent = fillEx ? '✔ 已到液位线，请确认' : '✔ 已对准，请确认加入';
+          readout.appendChild(span);
+        }
+        modal.querySelector('#btn-slider-confirm, #btn-fill-confirm')?.classList.add('ready-pulse');
+      } else {
+        if (tag) tag.remove();
+        modal.querySelector('#btn-slider-confirm, #btn-fill-confirm')?.classList.remove('ready-pulse');
+      }
+      const err = modal.querySelector('#dose-error');
+      if (err) err.textContent = '';
+    };
+
+    slider.addEventListener('input', () => sync(slider.value));
+    modal.querySelector('#btn-slider-dec')?.addEventListener('click', (ev) => {
+      this.pulsePress(ev.currentTarget);
+      sync(Number(this.sliderValue) - sliderItem.step);
+      slider.value = this.sliderValue;
+    });
+    modal.querySelector('#btn-slider-inc')?.addEventListener('click', (ev) => {
+      this.pulsePress(ev.currentTarget);
+      sync(Number(this.sliderValue) + sliderItem.step);
+      slider.value = this.sliderValue;
+    });
+    modal.querySelector('#btn-slider-confirm')?.addEventListener('click', (ev) => {
+      this.pulsePress(ev.currentTarget);
+      const item = e.currentItem;
+      this.acceptDose(
+        e.confirmSlider(item.materialId, this.sliderValue, { auto: false }),
+        item.materialId,
+        e.currentStep.expected.target !== '出品杯'
+      );
+    });
+    modal.querySelector('#btn-fill-confirm')?.addEventListener('click', (ev) => {
+      this.pulsePress(ev.currentTarget);
+      this.acceptDose(e.confirmFillSlider(fillEx.materialId, this.sliderValue), fillEx.materialId, true);
     });
   }
 
