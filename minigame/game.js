@@ -4,6 +4,7 @@
  * 用微信开发者工具打开 minigame/，方向与网页操作台一样是横屏。
  */
 import config from './config/game-config.js';
+import inviteList from './config/invite-codes.js';
 import {
   DrinkGameEngine,
   formatAmount,
@@ -187,16 +188,13 @@ const shelf = config.materials.filter((mat) => mat.inUse !== false && mat.zone !
 const MAT_BY_ID = Object.fromEntries(config.materials.map((mat) => [mat.id, mat]));
 const images = {};
 
-const INVITE_URL = 'https://samuel9585.github.io/nectar-shaker/invite-codes.json';
 const INVITE_KEY = 'nectar-shaker-invite';
 
 const state = {
   screen: 'invite',
   inviteOk: false,
-  inviteCodes: [],
   inviteText: '',
-  inviteMessage: '正在核对邀请码…',
-  inviteBusy: true,
+  inviteMessage: '',
   engine: null,
   station: null,
   buttons: [],
@@ -1455,16 +1453,7 @@ function normalizeInvite(value) {
     .replace(/[\s-]/g, '');
 }
 
-function inviteCodesFrom(data) {
-  const list = Array.isArray(data) ? data : data && data.codes;
-  if (!Array.isArray(list)) return [];
-  const codes = [];
-  list.forEach((item) => {
-    const code = normalizeInvite(typeof item === 'string' ? item : item && item.code);
-    if (code && !codes.includes(code)) codes.push(code);
-  });
-  return codes;
-}
+const INVITE_CODES = inviteList.map(normalizeInvite).filter(Boolean);
 
 function readInviteSave() {
   try {
@@ -1483,48 +1472,12 @@ function saveInvite(code) {
   }
 }
 
-function requestInviteList() {
-  const url = `${INVITE_URL}?t=${Date.now()}`;
-  return new Promise((resolve, reject) => {
-    const finish = (data) => {
-      const codes = inviteCodesFrom(typeof data === 'string' ? JSON.parse(data) : data);
-      if (!codes.length) reject(new Error('邀请码列表为空'));
-      else resolve(codes);
-    };
-    if (typeof wx.request === 'function') {
-      wx.request({
-        url,
-        method: 'GET',
-        success(res) {
-          if (res.statusCode >= 200 && res.statusCode < 300) finish(res.data);
-          else reject(new Error('邀请码列表读取失败'));
-        },
-        fail() {
-          reject(new Error('邀请码列表读取失败'));
-        },
-      });
-      return;
-    }
-    if (typeof fetch === 'function') {
-      fetch(url, { cache: 'no-store' })
-        .then((res) => {
-          if (!res.ok) throw new Error('邀请码列表读取失败');
-          return res.json();
-        })
-        .then(finish)
-        .catch(() => reject(new Error('邀请码列表读取失败')));
-      return;
-    }
-    reject(new Error('邀请码列表读取失败'));
-  });
-}
-
 function hideInviteKeyboard() {
   if (typeof wx.hideKeyboard === 'function') wx.hideKeyboard();
 }
 
 function openInviteKeyboard() {
-  if (state.screen !== 'invite' || state.inviteBusy) return;
+  if (state.screen !== 'invite') return;
   if (typeof wx.showKeyboard !== 'function') return;
   wx.showKeyboard({
     defaultValue: state.inviteText,
@@ -1536,14 +1489,8 @@ function openInviteKeyboard() {
 }
 
 function enterWithInvite() {
-  if (state.inviteBusy) return;
   const code = normalizeInvite(state.inviteText);
-  if (!state.inviteCodes.length) {
-    state.inviteMessage = '邀请码列表还没准备好';
-    render();
-    return;
-  }
-  if (!code || !state.inviteCodes.includes(code)) {
+  if (!code || !INVITE_CODES.includes(code)) {
     state.inviteMessage = '邀请码不正确';
     playFeedback('error');
     render();
@@ -1559,30 +1506,14 @@ function enterWithInvite() {
 }
 
 function bootInvite() {
-  state.inviteBusy = true;
-  state.inviteMessage = '正在核对邀请码…';
+  if (INVITE_CODES.includes(normalizeInvite(readInviteSave()))) {
+    state.inviteOk = true;
+    state.screen = 'home';
+  } else {
+    state.screen = 'invite';
+  }
+  state.inviteMessage = '';
   render();
-  requestInviteList()
-    .then((codes) => {
-      state.inviteCodes = codes;
-      state.inviteBusy = false;
-      if (codes.includes(normalizeInvite(readInviteSave()))) {
-        state.inviteOk = true;
-        state.screen = 'home';
-        state.inviteMessage = '';
-      } else {
-        state.screen = 'invite';
-        state.inviteMessage = '';
-      }
-      render();
-    })
-    .catch((error) => {
-      state.inviteBusy = false;
-      state.inviteCodes = [];
-      state.screen = 'invite';
-      state.inviteMessage = error.message || '邀请码列表读取失败';
-      render();
-    });
 }
 
 function paintInvite() {
@@ -1636,25 +1567,11 @@ function paintInvite() {
   hit(fieldX, fieldY, fieldW, 36, openInviteKeyboard);
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = state.inviteMessage === '邀请码不正确' || state.inviteMessage.includes('失败') || state.inviteMessage.includes('为空')
-    ? '#c4473a'
-    : '#6d6258';
+  ctx.fillStyle = '#c4473a';
   ctx.font = '400 12px sans-serif';
   ctx.fillText(state.inviteMessage || ' ', x + cardW / 2, y + 144);
 
-  const failed = !state.inviteBusy && !state.inviteCodes.length;
-  paintButton(
-    x + 18,
-    y + 154,
-    cardW - 36,
-    30,
-    failed ? '重新读取' : '进入游戏',
-    '#2c4a3e',
-    '#f7f1e6',
-    failed ? bootInvite : enterWithInvite,
-    false,
-    14,
-  );
+  paintButton(x + 18, y + 154, cardW - 36, 30, '进入游戏', '#2c4a3e', '#f7f1e6', enterWithInvite, false, 14);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
 }
