@@ -187,7 +187,7 @@ const ZONE_META = {
   coldTopping: { title: '冷藏小料台' },
   coldLiquid: { title: '冷藏冰箱' },
   fillZone: { title: '定容' },
-  cups: { title: '杯具' },
+  cups: { title: '包材' },
 };
 
 const BASE = import.meta.env.BASE_URL || '/';
@@ -722,7 +722,7 @@ export class GameApp {
           <section class="counter" aria-label="门店操作台">
             <div class="counter-deck">
               <div class="bin-section zone-cups">
-                <div class="zone-head"><h3>杯具</h3><span>取杯贴标</span></div>
+                <div class="zone-head"><h3>包材</h3><span>取杯贴标</span></div>
                 <div class="zone-tray"><div class="bin-grid cups">${cupBins}</div></div>
               </div>
               ${this.renderZone('teaBarrel', byZone('teaBarrel'), zoneState)}

@@ -92,7 +92,7 @@ const STATIONS = {
   steamer: { title: '蒸汽机', machine: 'heat' },
   blender: { title: '冰沙机', machine: 'blend' },
   ambient: { title: '常温小料台', tip: '圆勺 · 漏勺 · 标准勺', zones: ['ambientShelf'], kind: 'solid' },
-  cups: { title: '杯具', tip: '取杯贴标', zones: ['cups'], kind: 'cup' },
+  cups: { title: '包材', tip: '取杯贴标', zones: ['cups'], kind: 'cup' },
   cold: { title: '冷藏小料台', tip: '漏勺 · 标准勺 · 夹子', zones: ['coldTopping'], kind: 'solid' },
   ice: { title: '冰块', direct: 'M45' },
   fridge: { title: '冷藏冰箱', tip: '果汁 · 牛奶 · 量杯量取', zones: ['coldLiquid'], kind: 'pack' },
@@ -1138,7 +1138,7 @@ function guide(engine) {
   const step = engine.currentStep;
   const expected = step.expected;
   if (engine.finished) return '制作正确';
-  if (expected.type === 'selectCup') return '打开「杯具」取正确杯子并贴杯';
+  if (expected.type === 'selectCup') return '打开「包材」取正确杯子并贴杯';
   if (expected.type === 'addSequence') {
     if (expected.requireStir && engine.sequenceDone && !engine.stirDone) return '物料已齐，请搅拌均匀';
     if (!engine.currentItem) return '本步物料已完成';
