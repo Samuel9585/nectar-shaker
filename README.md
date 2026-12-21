@@ -22,10 +22,18 @@ npm run preview
 
 推送到 `main` 后，GitHub Actions 会自动构建并部署到 GitHub Pages。
 
+## 邀请码
+
+开局需要输入邀请码。名单发布在：
+
+[https://samuel9585.github.io/nectar-shaker/invite-codes.json](https://samuel9585.github.io/nectar-shaker/invite-codes.json)
+
+修改 `public/invite-codes.json` 后推送到 `main`，GitHub Pages 会更新名单。比对时不区分大小写，并忽略空格和短横线。
+
 ## 玩法
 
-1. 选择产品与规格（M 冰 / L 冰）
-2. 按步骤操作：贴杯 → 杯底底料 → 加料 → 定容 → 摇制/打碎 → 倒杯
+1. 选择产品与规格（M 冰 / L 冰；奶茶另有 M 热 / L 热）
+2. 按步骤操作：贴杯 → 杯底底料 → 加料 → 定容 → 摇制 / 捞泡 / 打碎 / 蒸汽加热 → 倒杯
 3. **小料/粉类**：点击按最低单位加份（如椰果 0.5 漏勺/次）
 4. **液体**：拖动滑块（糖 0.25/格；茶汤/净水 5ml/格；果汁 10ml/格），拖到目标自动打勾进入下一项；不准就确认会提示「用量不准，请调整到 X」；可用 ±1 格微调
 5. 可随时「丢弃重做」
@@ -33,7 +41,12 @@ npm run preview
 ## 关键差异
 
 - **黄金百香双享炮**：摇雪克 20 下
-- **多肉葡萄 Plus**：冰沙机 1 档打碎（进度条）
+- **多肉葡萄 Plus**：摇雪克 20 下后捞泡再倒杯；杯底是阳光玫瑰果肉和葡萄冻
+- **多肉葡萄 Plus 冰沙版**：雪克杯加料定容后倒入冰沙杯，冰沙机 1 档打碎（进度条）
+- **椰果奶茶 / 红豆奶茶**：冰饮加冰后摇雪克；热饮加热水定容，再用蒸汽机加热至 65°
+- 糖统一由**果糖机**出（0.25/格）
+- 小游戏操作台用门店实景图（`assets/bg/station-real`），在图上点设备：热水器 / 净水 / 茉莉 / 红茶浓奶 / 果糖机 / 冰块直接弹用量，冰沙机启动打碎，杯具 / 常温小料台 / 冷藏小料台 / 冷藏冰箱进二级页取料，果汁、牛奶在**冷藏冰箱**里；热区坐标在 `minigame/game.js` 的 `SCENE` 里，按原图像素标注
+- 冰箱内果汁/牛奶默认用程序绘制的原包装造型；要换真实包装照片，把图片放到 `minigame/assets/packs/<物料ID>.jpg`，并把 ID 加进 `minigame/game.js` 的 `PACK_PHOTOS`
 - 切换 M/L 冰后，杯子、用量、液位线同步变化
 - 滑块容差：必须精确到格（`toleranceSteps: 0`）
 - 夏黑葡萄：暂按 10ml/格（可改）
@@ -45,6 +58,8 @@ npm run preview
 | `src/` | 游戏代码与样式 |
 | `config/game-config.json` | 关卡/物料/反馈配置 |
 | `docs/` | 原始 Excel 配置表 |
-| `scripts/build_config.py` | 可选：从需求再生 JSON |
+| `minigame/` | 微信小游戏（Canvas 2D） |
+| `scripts/sync-minigame.mjs` | 把配置、引擎、素材同步到 `minigame/` |
+| `scripts/build_config.py` | 旧版生成脚本，已落后于 JSON，勿用 |
 
 首期默认推荐 7 分糖；少冰/甜度分支留作二期。

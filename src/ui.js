@@ -5,12 +5,16 @@ import {
   isSliderOnTarget,
   snapSliderValue,
 } from './engine.js';
-import { playFeedback } from './audio.js';
+import { isBgmOn, playFeedback, startBgm, toggleBgm } from './audio.js';
+import { codeAllowed, loadInviteCodes, readSavedCode, saveCode } from './invite.js';
 
 const CUP_COLORS = {
   M46: '#9fd6e8',
   M47: '#f2c97d',
   M48: '#d4a5ff',
+  M88: '#f0d2a0',
+  M89: '#f4efe4',
+  M90: '#efe6d4',
 };
 
 const MAT_COLORS = {
@@ -60,6 +64,7 @@ const MAT_COLORS = {
   M83: '#7cbc40',
   M84: '#f09418',
   M85: '#e8b860',
+  M86: '#6b2d8b',
 };
 
 /** 门店器具：舀取/夹取配套工具 */
@@ -110,6 +115,7 @@ const TOOL_MAP = {
   M83: { id: 'jigger', label: '量杯', verb: '量取' },
   M84: { id: 'jigger', label: '量杯', verb: '量取' },
   M85: { id: 'jigger', label: '量杯', verb: '量取' },
+  M86: { id: 'slotted', label: '漏勺', verb: '舀取' },
 };
 
 const HAS_PHOTO = new Set([
@@ -176,9 +182,10 @@ function shownName(id, fallback = '') {
 
 const ZONE_META = {
   teaBarrel: { title: '茶桶' },
-  ambientShelf: { title: '常温货架' },
-  coldTopping: { title: '冷藏小料' },
-  coldLiquid: { title: '冷藏液体' },
+  fructose: { title: '果糖机' },
+  ambientShelf: { title: '常温小料台' },
+  coldTopping: { title: '冷藏小料台' },
+  coldLiquid: { title: '冷藏冰箱' },
   fillZone: { title: '定容' },
   cups: { title: '杯具' },
 };
@@ -197,6 +204,9 @@ function assetPair(pathNoExt) {
 const PRODUCT_IMAGES = {
   G01: assetPair('assets/products/g01'),
   G02: assetPair('assets/products/g02'),
+  G03: assetPair('assets/products/g03'),
+  G04: assetPair('assets/products/g04'),
+  G05: assetPair('assets/products/g05'),
 };
 
 function materialImage(id) {
@@ -272,11 +282,19 @@ export class GameApp {
     this.pickedMatId = null;
     this.dose = null;
     this._fxBusy = false;
+    this.inviteOk = false;
+    this.inviteCodes = [];
   }
 
   start() {
     this.clearModal();
-    this.renderHome();
+    this.renderInvite('正在核对邀请码…');
+    this.bootInvite();
+    const unlock = () => {
+      startBgm();
+      window.removeEventListener('pointerdown', unlock);
+    };
+    window.addEventListener('pointerdown', unlock);
   }
 
   clearModal() {
@@ -319,7 +337,84 @@ export class GameApp {
     });
   }
 
+  async bootInvite() {
+    try {
+      this.inviteCodes = await loadInviteCodes();
+      if (codeAllowed(readSavedCode(), this.inviteCodes)) {
+        this.inviteOk = true;
+        this.renderHome();
+        return;
+      }
+      this.renderInvite();
+    } catch (error) {
+      this.renderInvite(error.message || '邀请码列表读取失败', true);
+    }
+  }
+
+  renderInvite(message = '', failed = false) {
+    this.clearModal();
+    const homeBg = assetPair('assets/bg/home-store');
+    this.root.innerHTML = `
+      <div class="shell home store-home invite-home">
+        <div class="home-scene" aria-hidden="true">
+          ${pictureTag(homeBg, {
+            alt: '',
+            className: 'home-scene-photo',
+            loading: 'eager',
+            fetchpriority: 'high',
+            width: 1600,
+            height: 900,
+          })}
+          <div class="home-scene-veil"></div>
+        </div>
+        <form class="invite-card" id="invite-form">
+          <p class="eyebrow">门店实训</p>
+          <h1>悸动摇摇乐</h1>
+          <p class="lede">输入邀请码后开始练习</p>
+          <label>
+            邀请码
+            <input id="invite-input" name="invite" maxlength="32" autocomplete="one-time-code" spellcheck="false" ${failed || message.startsWith('正在') ? 'disabled' : ''} />
+          </label>
+          <p class="invite-error" id="invite-error">${message}</p>
+          ${
+            failed
+              ? '<button type="button" class="btn" id="invite-retry">重新读取</button>'
+              : '<button type="submit" class="btn" id="invite-submit">进入游戏</button>'
+          }
+        </form>
+      </div>
+    `;
+    const input = this.root.querySelector('#invite-input');
+    if (input && !input.disabled) input.focus();
+    this.root.querySelector('#invite-retry')?.addEventListener('click', () => {
+      this.renderInvite('正在核对邀请码…');
+      this.bootInvite();
+    });
+    this.root.querySelector('#invite-form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const value = input?.value || '';
+      const error = this.root.querySelector('#invite-error');
+      if (!this.inviteCodes.length) {
+        if (error) error.textContent = '邀请码列表还没准备好';
+        return;
+      }
+      if (!codeAllowed(value, this.inviteCodes)) {
+        if (error) error.textContent = '邀请码不正确';
+        input?.focus();
+        return;
+      }
+      saveCode(value);
+      this.inviteOk = true;
+      playFeedback('ok');
+      this.renderHome();
+    });
+  }
+
   renderHome() {
+    if (!this.inviteOk) {
+      this.renderInvite();
+      return;
+    }
     this.clearModal();
     this.ensureProductPreloads();
     const products = [...new Map(this.config.variants.map((v) => [v.levelId, v.productName])).entries()];
@@ -341,13 +436,24 @@ export class GameApp {
           <p class="eyebrow">门店实训</p>
           <h1>悸动摇摇乐</h1>
           <p class="lede">按真实操作台流程做一杯</p>
+          <button type="button" class="btn ghost music-toggle" id="btn-music">${isBgmOn() ? '音乐开' : '音乐关'}</button>
         </header>
         <section class="level-grid">
           ${products
             .map(([id, name], idx) => {
               const sizes = this.config.variants.filter((v) => v.levelId === id);
-              const tip = id === 'G01' ? '摇雪克 · 点一下=20下' : '冰沙机 · 1档打碎';
-              const badge = id === 'G01' ? '雪克杯' : '冰沙杯';
+              const tip = sizes.some((s) => s.action?.type === 'blend')
+                ? '冰沙机 · 1档打碎'
+                : sizes.some((s) => s.action?.strain)
+                  ? '摇雪克 · 捞泡后倒杯'
+                  : sizes.some((s) => s.action?.type === 'heat')
+                    ? '冰饮摇雪克 · 热饮蒸汽机'
+                    : '摇雪克 · 点一下=20下';
+              const badge = sizes.some((s) => s.action?.type === 'blend')
+                ? '冰沙机'
+                : sizes.some((s) => s.action?.type === 'heat')
+                  ? '冰/热'
+                  : '雪克杯';
               return `
               <article class="level-card" style="--i:${idx}">
                 <div class="level-media">
@@ -386,6 +492,13 @@ export class GameApp {
         <p class="home-foot">点规格进入操作台 · 建议横屏</p>
       </div>
     `;
+    this.root.querySelector('#btn-music')?.addEventListener('click', () => {
+      startBgm();
+      const on = toggleBgm();
+      const btn = this.root.querySelector('#btn-music');
+      if (btn) btn.textContent = on ? '音乐开' : '音乐关';
+      playFeedback('click');
+    });
     this.root.querySelectorAll('.size-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.engine = new DrinkGameEngine(this.config, btn.dataset.level, btn.dataset.size);
@@ -427,9 +540,10 @@ export class GameApp {
     if (!meta || !materials.length) return '';
     const tips = {
       teaBarrel: '5ml 步进',
+      fructose: '每格 0.25',
       ambientShelf: '常温货架',
       coldTopping: '冷藏台面',
-      coldLiquid: '量杯量取',
+      coldLiquid: '果汁 · 牛奶',
       fillZone: '最高700cc',
     };
     return `
@@ -470,6 +584,8 @@ export class GameApp {
       currentId: current?.materialId || null,
       fillIceExpected: step.expected.type === 'fillIce' ? step.expected.materialId : null,
     };
+    const inBlender = v.blendContainer && (step.expected.type === 'blend' || step.expected.type === 'pour');
+    const mixVessel = inBlender ? v.blendContainer : v.mixContainer;
 
     const cupBins = cups
       .map((c) => {
@@ -499,7 +615,8 @@ export class GameApp {
     const serveItems = [...e.baseAdded, ...(e.poured ? e.mixAdded : [])];
     const serveFillHtml = serveItems.map((x, i) => layerMarkup(x, i)).join('');
     const mixLayers = e.mixAdded.map((x, i) => layerMarkup(x, i)).join('');
-    const mixIceHtml = e.iceFilled && !e.poured ? `<div class="ice">❄ ${v.fillLineCc}cc</div>` : '';
+    const fillMark = (v.fillMaterialId || 'M45') === 'M57' ? '热水' : '❄';
+    const mixIceHtml = e.iceFilled && !e.poured ? `<div class="ice">${fillMark} ${v.fillLineCc}cc</div>` : '';
     const mixFillHtml = `${!e.poured ? mixLayers : ''}${mixIceHtml}`;
     const serveFillCount = e.baseAdded.length + (e.poured ? e.mixAdded.length : 0);
     const mixFillCount = (!e.poured ? e.mixAdded.length : 0) + (e.iceFilled && !e.poured ? 1 : 0);
@@ -515,12 +632,16 @@ export class GameApp {
               ? '物料已齐，请搅拌均匀'
               : '本步物料已完成'
           : step.expected.type === 'fillIce'
-            ? `请在台面点选冰块，在弹窗中加至 ${step.expected.fillLineCc}cc`
+            ? `请在台面点选${mats[step.expected.materialId]?.name || '冰块'}，在弹窗中加至 ${step.expected.fillLineCc}cc`
             : step.expected.type === 'shake'
               ? `点一下雪克杯 = 摇满 ${step.expected.count} 下`
-              : step.expected.type === 'blend'
-                ? '启动冰沙机 1 档打碎'
-                : '将雪克/冰沙内容倒入出品杯';
+              : step.expected.type === 'strain'
+                ? '摇完后捞泡，再倒入出品杯'
+                : step.expected.type === 'blend'
+                  ? '启动冰沙机 1 档打碎'
+                  : step.expected.type === 'heat'
+                    ? '蒸汽机加热至 65°'
+                    : '将雪克/冰沙内容倒入出品杯';
 
     const steelBg = assetPair('assets/bg/counter').webp;
     this.root.innerHTML = `
@@ -572,10 +693,10 @@ export class GameApp {
                 </div>
               </div>
               <div class="vessel mix ${e.shakeAnimating ? 'shaking' : ''} ${this.blending ? 'blending' : ''} ${this.pouring ? 'pouring' : ''}">
-                <div class="vessel-label">${v.mixContainer}</div>
+                <div class="vessel-label">${mixVessel}</div>
                 <div class="shaker-visual">
-                  ${pictureTag(vesselImage(v.mixContainer), {
-                    alt: v.mixContainer,
+                  ${pictureTag(vesselImage(mixVessel), {
+                    alt: mixVessel,
                     className: 'vessel-photo',
                     loading: 'lazy',
                     width: 140,
@@ -605,6 +726,7 @@ export class GameApp {
                 <div class="zone-tray"><div class="bin-grid cups">${cupBins}</div></div>
               </div>
               ${this.renderZone('teaBarrel', byZone('teaBarrel'), zoneState)}
+              ${this.renderZone('fructose', byZone('fructose'), zoneState)}
               ${this.renderZone('ambientShelf', byZone('ambientShelf'), zoneState)}
               ${this.renderZone('coldTopping', byZone('coldTopping'), zoneState)}
               ${this.renderZone('coldLiquid', byZone('coldLiquid'), zoneState)}
@@ -759,9 +881,11 @@ export class GameApp {
     if (ex.type === 'addSequence') {
       return ex.items.map((it, i) => `${i + 1}. ${describeItem(it, mats)}`).join(' → ');
     }
-    if (ex.type === 'fillIce') return `冰块在弹窗中加到 ${ex.fillLineCc}cc（最高 700cc）后确认`;
+    if (ex.type === 'fillIce') return `${mats[ex.materialId]?.name || '冰块'}在弹窗中加到 ${ex.fillLineCc}cc（最高 700cc）后确认`;
     if (ex.type === 'shake') return `点一下雪克 = 摇满 ${ex.count} 下`;
+    if (ex.type === 'strain') return '捞泡后倒入出品杯';
     if (ex.type === 'blend') return `启动冰沙机 ${ex.gear} 档打碎`;
+    if (ex.type === 'heat') return `蒸汽机加热至 ${ex.tempC || 65}°`;
     if (ex.type === 'pour') return `将 ${ex.from} 倒入 ${ex.to}`;
     return '';
   }
@@ -783,7 +907,7 @@ export class GameApp {
     if (step.expected.type !== 'fillIce' || e.iceFilled) return '';
     return `
       <div class="interact-panel compact">
-        <h3>请在台面点选冰块</h3>
+        <h3>请在台面点选${this.engine.materialMap[step.expected.materialId]?.name || '冰块'}</h3>
         <p class="pick-hint">点中后在弹窗里加到 ${step.expected.fillLineCc}cc</p>
       </div>`;
   }
@@ -834,7 +958,9 @@ export class GameApp {
   renderActionPanel(step, variant) {
     const e = this.engine;
     const canShake = step.expected.type === 'shake';
+    const canStrain = step.expected.type === 'strain';
     const canBlend = step.expected.type === 'blend';
+    const canHeat = step.expected.type === 'heat';
     const canPour = step.expected.type === 'pour' && e.canPour();
 
     return `
@@ -845,11 +971,21 @@ export class GameApp {
             : ''
         }
         ${
+          canStrain
+            ? `<button type="button" class="btn action" id="btn-strain">捞泡</button>`
+            : ''
+        }
+        ${
           canBlend
             ? `<button type="button" class="btn action blend" id="btn-blend" ${e.blendDone ? 'disabled' : ''}>
                 启动打碎（1档）
                 <span class="bar"><i style="width:${e.blendDone ? 100 : this.blendProgress}%"></i></span>
               </button>`
+            : ''
+        }
+        ${
+          canHeat
+            ? `<button type="button" class="btn action" id="btn-heat">蒸汽机加热至 65°</button>`
             : ''
         }
         <button type="button" class="btn action pour" id="btn-pour" ${canPour ? '' : 'disabled'}>
@@ -894,13 +1030,13 @@ export class GameApp {
         this.pulsePress(btn);
 
         if (step.expected.type === 'fillIce') {
-          if (matId !== 'M45') {
+          if (matId !== step.expected.materialId) {
             this.pickedMatId = null;
             this.dose = null;
             this.applyResult({
               ok: false,
               advanced: false,
-              message: '请点选冰块进行定容',
+              message: `请点选${e.materialMap[step.expected.materialId]?.name || '冰块'}进行定容`,
               tone: 'error',
               feedbackKey: 'error',
             });
@@ -962,6 +1098,15 @@ export class GameApp {
       this.root.querySelector('.vessel.mix')?.classList.add('stirring');
       setTimeout(() => this.root.querySelector('.vessel.mix')?.classList.remove('stirring'), 520);
       this.applyResult(e.stir());
+    });
+
+    this.root.querySelector('#btn-strain')?.addEventListener('click', (ev) => {
+      this.pulsePress(ev.currentTarget);
+      this.applyResult(e.strain());
+    });
+    this.root.querySelector('#btn-heat')?.addEventListener('click', (ev) => {
+      this.pulsePress(ev.currentTarget);
+      this.applyResult(e.heat());
     });
 
     this.root.querySelector('#btn-shake')?.addEventListener('click', (ev) => {
@@ -1145,11 +1290,11 @@ export class GameApp {
         height: 96,
       })}</div>`;
       return this.doseShell(
-        '冰块',
+        this.engine.materialMap[ex.materialId]?.name || '冰块',
         `液位 ${ex.fillLineCc}cc · 最高 ${item.max}cc`,
         this.sliderDoseBody(item, {
           confirmId: 'btn-fill-confirm',
-          confirmLabel: '确认加冰',
+          confirmLabel: `确认加${this.engine.materialMap[ex.materialId]?.name || '冰块'}`,
           onTargetNote: '✔ 已到液位线，请确认',
         }),
         photo

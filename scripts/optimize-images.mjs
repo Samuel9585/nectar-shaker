@@ -11,6 +11,7 @@ const PRESETS = {
   materials: { width: 128, quality: 62 },
   vessels: { width: 280, quality: 62 },
   tools: { width: 96, quality: 60 },
+  bg: { width: 1400, quality: 76 },
 };
 
 async function walk(dir) {
@@ -30,6 +31,7 @@ function presetFor(file) {
   if (rel.startsWith('materials/')) return PRESETS.materials;
   if (rel.startsWith('vessels/')) return PRESETS.vessels;
   if (rel.startsWith('tools/')) return PRESETS.tools;
+  if (rel.startsWith('bg/')) return PRESETS.bg;
   return { width: 280, quality: 62 };
 }
 

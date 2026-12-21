@@ -246,9 +246,9 @@ body:has(.shell.home),
   z-index: 1;
   flex: 0 1 auto;
   width: 100%;
-  max-height: min(520px, 68dvh);
+  max-height: min(720px, 78dvh);
   min-height: 0;
-  overflow: hidden;
+  overflow: auto;
   align-content: start;
 }
 
@@ -269,14 +269,18 @@ body:has(.shell.home),
   grid-template-columns: 112px 1fr;
   height: auto;
   min-height: 0;
-  max-height: 148px;
+  max-height: 176px;
+}
+
+.music-toggle {
+  margin-top: 8px;
 }
 
 .level-media {
   position: relative;
   height: 100%;
-  min-height: 120px;
-  max-height: 148px;
+  min-height: 148px;
+  max-height: 176px;
   background: #111;
   overflow: hidden;
 }
@@ -416,6 +420,73 @@ body:has(.shell.home),
   color: #fff8ee;
 }
 
+.invite-home {
+  justify-content: center;
+}
+
+.invite-card {
+  position: relative;
+  z-index: 1;
+  width: min(360px, 100%);
+  margin: auto;
+  padding: 22px 20px 18px;
+  border-radius: 18px;
+  background: rgba(255, 250, 243, 0.95);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  text-align: center;
+}
+
+.invite-card .eyebrow {
+  color: #8a5a28;
+  text-shadow: none;
+}
+
+.invite-card h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 2rem;
+  margin: 0;
+}
+
+.invite-card .lede {
+  margin: 8px 0 16px;
+  color: var(--muted);
+}
+
+.invite-card label {
+  display: block;
+  text-align: left;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.invite-card input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  min-height: 46px;
+  border: 1px solid rgba(80, 56, 32, 0.18);
+  border-radius: 12px;
+  padding: 0 12px;
+  font: inherit;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+  background: #fff;
+}
+
+.invite-card .btn {
+  width: 100%;
+  margin-top: 14px;
+}
+
+.invite-error {
+  min-height: 1.2em;
+  margin: 10px 0 0;
+  color: var(--err);
+  font-size: 0.86rem;
+}
+
 .home-foot {
   position: relative;
   z-index: 1;
@@ -468,13 +539,16 @@ body:has(.shell.home),
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: auto;
     gap: 8px;
-    align-content: center;
+    align-content: start;
+    overflow: auto;
+    max-height: calc(100dvh - 24px);
   }
 
   .shell.home.store-home .level-card,
   .shell.home.q-home .level-card {
-    height: 140px;
-    max-height: 140px;
+    height: auto;
+    min-height: 140px;
+    max-height: none;
     min-width: 0;
     overflow: hidden;
     grid-template-columns: 88px minmax(0, 1fr);
@@ -2637,6 +2711,7 @@ body:has(.shell.store),
   grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
 }
 
+.zone-fructose .bin-grid,
 .zone-fillZone .bin-grid {
   grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
   max-width: 72px;

@@ -64,6 +64,8 @@ export class DrinkGameEngine {
     this.iceFilled = false;
     this.shakeCount = 0;
     this.blendDone = false;
+    this.strainDone = false;
+    this.heatDone = false;
     this.poured = false;
     this.finished = false;
     this.success = false;
@@ -96,8 +98,12 @@ export class DrinkGameEngine {
 
   canPour() {
     const action = this.variant.action;
-    if (action.type === 'shake') return this.shakeCount >= action.count;
+    if (action.type === 'shake') {
+      if (this.shakeCount < action.count) return false;
+      return !action.strain || this.strainDone;
+    }
     if (action.type === 'blend') return this.blendDone;
+    if (action.type === 'heat') return this.heatDone;
     return false;
   }
 
@@ -123,7 +129,8 @@ export class DrinkGameEngine {
 
     if (expected.type === 'fillIce') {
       if (materialId !== expected.materialId) {
-        return this._fail('请使用冰块加至液位线', 'error');
+        const fillName = this.materialMap[expected.materialId]?.name || '冰块';
+        return this._fail(`请使用${fillName}加至液位线`, 'error');
       }
       return this.addIce(target);
     }
@@ -304,7 +311,11 @@ export class DrinkGameEngine {
       return this._soft('已搅拌均匀', 'warn');
     }
     this.stirDone = true;
-    return this._advance('搅拌完成，可以加冰定容', 'success');
+    return this._advance('搅拌完成，可以定容', 'success');
+  }
+
+  fillName(expected = this.currentStep?.expected) {
+    return this.materialMap[expected?.materialId]?.name || '冰块';
   }
 
   addIce(target) {
@@ -315,12 +326,13 @@ export class DrinkGameEngine {
     if (target && target !== step.expected.target) {
       return this._fail('请往正确的杯子加冰', 'error');
     }
+    const fillName = this.fillName(step.expected);
     if (this.iceFilled) {
-      return this._soft('已加冰至液位线', 'warn');
+      return this._soft(`已加${fillName}至液位线`, 'warn');
     }
     // 兼容旧点击：直接按液位线完成（新 UI 走 confirmFillSlider）
     this.iceFilled = true;
-    return this._advance(`已加冰至 ${step.expected.fillLineCc}cc 液位线`, 'success');
+    return this._advance(`已加${fillName}至 ${step.expected.fillLineCc}cc 液位线`, 'success');
   }
 
   /** 冰块/热水等定容滑块：拖到 fillLineCc / amountTarget 后确认 */
@@ -330,11 +342,12 @@ export class DrinkGameEngine {
     if (!expected || expected.type !== 'fillIce') {
       return this._fail('当前步骤不是定容加冰');
     }
+    const fillName = this.fillName(expected);
     if (materialId !== expected.materialId) {
-      return this._fail('请使用冰块滑块加至液位线', 'error');
+      return this._fail(`请使用${fillName}滑块加至液位线`, 'error');
     }
     if (this.iceFilled) {
-      return this._soft('已加冰至液位线', 'warn');
+      return this._soft(`已加${fillName}至液位线`, 'warn');
     }
 
     const item = {
@@ -351,7 +364,7 @@ export class DrinkGameEngine {
     }
 
     this.iceFilled = true;
-    return this._advance(`已加冰至 ${expected.fillLineCc}cc 液位线`, 'success');
+    return this._advance(`已加${fillName}至 ${expected.fillLineCc}cc 液位线`, 'success');
   }
 
   shakeOnce() {
@@ -362,7 +375,38 @@ export class DrinkGameEngine {
     }
     // 门店实训：点一下雪克 = 摇满规定次数（默认 20 下）
     this.shakeCount = action.count;
-    return this._advance(`摇雪克完成 ${action.count} 下，可以倒杯`, 'success', 'shake');
+    const next = action.strain ? '请捞泡' : '可以倒杯';
+    return this._advance(`摇雪克完成 ${action.count} 下，${next}`, 'success', 'shake');
+  }
+
+  strain() {
+    const step = this.currentStep;
+    const action = this.variant.action;
+    if (step.expected.type !== 'strain' || !action.strain) {
+      return this._fail('本款不需要捞泡', 'error');
+    }
+    if (this.shakeCount < (action.count || 0)) {
+      return this._fail('请先摇完雪克再捞泡', 'error');
+    }
+    if (this.strainDone) {
+      return this._soft('已捞泡', 'warn');
+    }
+    this.strainDone = true;
+    return this._advance('捞泡完成，可以倒杯', 'success');
+  }
+
+  heat() {
+    const step = this.currentStep;
+    const action = this.variant.action;
+    if (step.expected.type !== 'heat' || action.type !== 'heat') {
+      return this._fail('本款不用蒸汽机加热', 'error');
+    }
+    if (this.heatDone) {
+      return this._soft('已经加热完成', 'warn');
+    }
+    this.heatDone = true;
+    const temp = action.tempC || 65;
+    return this._advance(`蒸汽机加热至 ${temp}°，可以倒杯`, 'success');
   }
 
   startBlend() {
@@ -384,7 +428,7 @@ export class DrinkGameEngine {
       return this._fail('当前还不能倒杯');
     }
     if (!this.canPour()) {
-      return this._fail('请先完成摇制/打碎', 'error');
+      return this._fail('请先完成摇制、捞泡、打碎或加热', 'error');
     }
     this.poured = true;
     this.finished = true;
