@@ -442,6 +442,7 @@ function warmAssets() {
   preload(SCENE.src);
   preload('assets/vessels/serve');
   preload('assets/vessels/shaker');
+  preload('assets/vessels/measure');
   preload('assets/vessels/blender');
   products.forEach((product) => preload(product.image));
   cups.forEach((cup) => preload(`assets/materials/${cup.id}`));
@@ -933,7 +934,8 @@ function openStation(key) {
   }
   if (station.machine === 'heat') {
     if (engine.currentStep.expected.type === 'heat') {
-      apply(engine.heat());
+      playFeedback('click');
+      openDose({ kind: 'heat' });
       return;
     }
     apply({
@@ -1058,6 +1060,7 @@ function openDose(dose) {
   state.dose = dose;
   state.doseError = '';
   if (dose.kind === 'ice') state.sliderValue = iceItem(state.engine.currentStep.expected).min;
+  else if (dose.kind === 'heat') state.sliderValue = heatItem(state.engine.currentStep.expected).min;
   else if (dose.kind === 'slider') state.sliderValue = state.engine.currentItem?.min ?? 0;
 }
 
@@ -1151,8 +1154,21 @@ function guide(engine) {
   if (expected.type === 'shake') return `点一下雪克杯 = 摇满 ${expected.count} 下`;
   if (expected.type === 'strain') return '摇完后捞泡，再倒入出品杯';
   if (expected.type === 'blend') return '雪克杯倒入冰沙杯，冰沙机 1 档打碎';
-  if (expected.type === 'heat') return '点操作台上的蒸汽机，加热至 65°';
-  return engine.variant.blendContainer ? '将冰沙倒入出品杯' : '将雪克倒入出品杯';
+  if (expected.type === 'heat') return `点操作台上的蒸汽机，设定加热至 ${expected.tempC || 65}°`;
+  if (engine.variant.blendContainer) return '将冰沙倒入出品杯';
+  return `将${engine.variant.mixContainer}倒入出品杯`;
+}
+
+function heatItem(expected) {
+  return {
+    materialId: 'heat',
+    step: expected.step ?? 1,
+    min: expected.min ?? 40,
+    max: expected.max ?? 90,
+    target: expected.tempC ?? 65,
+    unitLabel: '°',
+    toleranceSteps: 0,
+  };
 }
 
 function iceItem(expected) {
@@ -1183,6 +1199,7 @@ function portionSpec(matId) {
 function activeSliderItem() {
   if (!state.dose || !state.engine) return null;
   if (state.dose.kind === 'ice') return iceItem(state.engine.currentStep.expected);
+  if (state.dose.kind === 'heat') return heatItem(state.engine.currentStep.expected);
   if (state.dose.kind === 'slider') return state.engine.currentItem;
   return null;
 }
@@ -1194,7 +1211,13 @@ function layerLabel(row, engine) {
 }
 
 function mixImage(container) {
-  return container === '冰沙杯' ? 'assets/vessels/blender' : 'assets/vessels/shaker';
+  if (container === '冰沙杯') return 'assets/vessels/blender';
+  if (container === '量杯') return 'assets/vessels/measure';
+  return 'assets/vessels/shaker';
+}
+
+function serveImage(engine) {
+  return engine.cupId ? `assets/materials/${engine.cupId}` : 'assets/vessels/serve';
 }
 
 function mixVesselName(engine) {
@@ -1854,12 +1877,20 @@ function paintVessel(key, x, y, w, h, label, image, layers = [], tint = 'rgba(18
   withCupMotion(well, vesselMotion(key), () => {
     const drawn = pictureContain(image, well.x, well.y, well.w, well.h, 10, null, 'bottom');
     if (!drawn) paintCupShape(well.x + 6, well.y + 6, well.w - 12, well.h - 10, tint);
-    const stage = {
-      x: well.x + well.w * 0.3,
-      y: well.y + well.h * 0.36,
-      w: well.w * 0.4,
-      h: well.h * 0.5,
-    };
+    const measure = String(image).endsWith('/measure');
+    const stage = measure
+      ? {
+          x: well.x + well.w * 0.28,
+          y: well.y + well.h * 0.3,
+          w: well.w * 0.36,
+          h: well.h * 0.54,
+        }
+      : {
+          x: well.x + well.w * 0.3,
+          y: well.y + well.h * 0.36,
+          w: well.w * 0.4,
+          h: well.h * 0.5,
+        };
     paintFillLayers(stage.x, stage.y, stage.w, stage.h, layers, state.engine, {
       showLine: !!opts.showLine,
       wobble: key === 'mix' && state.blending ? 0.8 : 0,
@@ -1892,8 +1923,8 @@ function paintAction(engine, x, y, w, h) {
     return;
   }
   if (expected.type === 'heat') {
-    paintButton(x, y, w, h, '蒸汽机加热至 65°', '#1a2e28', '#fff8ee', () => {
-      apply(engine.heat());
+    paintButton(x, y, w, h, '使用蒸汽机', '#1a2e28', '#fff8ee', () => {
+      openDose({ kind: 'heat' });
     });
     return;
   }
@@ -2059,7 +2090,7 @@ function paintRail(rail, engine) {
     vesselW,
     frame.vesselH,
     '出品杯',
-    'assets/vessels/serve',
+    serveImage(engine),
     serveLayers,
     CUP_COLORS[engine.cupId] || 'rgba(188,214,224,0.55)',
   );
@@ -3184,28 +3215,48 @@ function paintPortionDose(dose, cardX, cardY, cardW, cardH) {
 function paintSliderDose(dose, cardX, cardY, cardW, cardH) {
   const item = activeSliderItem();
   const engine = state.engine;
-  const iconId = dose.kind === 'ice' ? (engine.currentStep.expected.materialId || 'M45') : item.materialId;
+  const iconId = dose.kind === 'ice'
+    ? (engine.currentStep.expected.materialId || 'M45')
+    : dose.kind === 'heat'
+      ? null
+      : item.materialId;
   const fructose = iconId === 'M31';
   const fillName = engine.materialMap[iconId]?.name || '冰块';
-  const name = dose.kind === 'ice'
-    ? fillName
-    : fructose
-      ? '果糖机出糖'
-      : shownName(item.materialId, engine.materialMap[item.materialId]?.name);
+  const name = dose.kind === 'heat'
+    ? '蒸汽机'
+    : dose.kind === 'ice'
+      ? fillName
+      : fructose
+        ? '果糖机出糖'
+        : shownName(item.materialId, engine.materialMap[item.materialId]?.name);
   const value = snapSliderValue(item, state.sliderValue ?? item.min);
   state.sliderValue = value;
   const onTarget = isSliderOnTarget(item, value);
-  paintDoseIcon(iconId, cardX + 16, cardY + 16, 56, 56, value);
+  if (iconId) paintDoseIcon(iconId, cardX + 16, cardY + 16, 56, 56, value);
+  else {
+    ctx.fillStyle = '#efe6d8';
+    roundRect(cardX + 16, cardY + 16, 56, 56, 12);
+    ctx.fill();
+    ctx.fillStyle = '#1c2a24';
+    ctx.font = '700 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('热', cardX + 44, cardY + 44);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+  }
   ctx.fillStyle = '#1c2a24';
   ctx.font = '700 20px sans-serif';
   ctx.fillText(clipText(name, cardW - 100), cardX + 84, cardY + 38);
   ctx.fillStyle = '#5d6f66';
   ctx.font = '400 13px sans-serif';
-  const subtitle = dose.kind === 'ice'
-    ? `液位 ${engine.currentStep.expected.fillLineCc}cc · 最高 ${item.max}cc`
-    : fructose
-      ? `设定出糖量 ${formatAmount(item.target, item)} · 每格 ${item.step}`
-      : `调至 ${formatAmount(item.target, item)}`;
+  const subtitle = dose.kind === 'heat'
+    ? `设定加热至 ${item.target}°`
+    : dose.kind === 'ice'
+      ? `液位 ${engine.currentStep.expected.fillLineCc}cc · 最高 ${item.max}cc`
+      : fructose
+        ? `设定出糖量 ${formatAmount(item.target, item)} · 每格 ${item.step}`
+        : `调至 ${formatAmount(item.target, item)}`;
   ctx.fillText(clipText(subtitle, cardW - 100), cardX + 84, cardY + 60);
   const buttonY = cardY + cardH - 48;
   const stepY = buttonY - 70;
@@ -3215,7 +3266,11 @@ function paintSliderDose(dose, cardX, cardY, cardW, cardH) {
   ctx.fillText(formatAmount(value, item), cardX + 24, trackY - 16);
   if (onTarget) {
     ctx.font = '600 13px sans-serif';
-    ctx.fillText(dose.kind === 'ice' ? '已到液位线，请确认' : '已对准，请确认加入', cardX + 148, trackY - 18);
+    ctx.fillText(
+      dose.kind === 'heat' ? '已到目标温度，请确认' : dose.kind === 'ice' ? '已到液位线，请确认' : '已对准，请确认加入',
+      cardX + 148,
+      trackY - 18,
+    );
   }
 
   const trackX = cardX + 24;
@@ -3243,18 +3298,22 @@ function paintSliderDose(dose, cardX, cardY, cardW, cardH) {
   });
   paintDoseError(cardX + 78, buttonY - 14, cardW - 156);
   const btnW = (cardW - 56) / 2;
-  const confirm = dose.kind === 'ice'
-    ? `确认加${engine.materialMap[engine.currentStep.expected.materialId]?.name || '冰'}`
-    : '确认加入';
+  const confirm = dose.kind === 'heat'
+    ? '确认加热'
+    : dose.kind === 'ice'
+      ? `确认加${engine.materialMap[engine.currentStep.expected.materialId]?.name || '冰'}`
+      : '确认加入';
   paintButton(cardX + 24, buttonY, btnW, 40, '取消', '#efe6d8', '#1c2a24', closeDose);
   paintButton(cardX + 32 + btnW, buttonY, btnW, 40, confirm, '#1a2e28', '#fff8ee', () => {
-    const result = dose.kind === 'ice'
-      ? engine.confirmFillSlider(item.materialId, state.sliderValue)
-      : engine.confirmSlider(item.materialId, state.sliderValue, { auto: false });
+    const result = dose.kind === 'heat'
+      ? engine.heat(state.sliderValue)
+      : dose.kind === 'ice'
+        ? engine.confirmFillSlider(item.materialId, state.sliderValue)
+        : engine.confirmSlider(item.materialId, state.sliderValue, { auto: false });
     const target = engine.currentStep.expected.target;
     apply(result, {
-      matId: item.materialId,
-      toMixer: dose.kind === 'ice' ? true : target !== '出品杯',
+      matId: dose.kind === 'heat' ? null : item.materialId,
+      toMixer: dose.kind === 'ice' || dose.kind === 'heat' ? true : target !== '出品杯',
     });
   });
 }

@@ -219,8 +219,13 @@ function productImage(levelId) {
 
 function vesselImage(kind) {
   if (kind === '雪克杯') return assetPair('assets/vessels/shaker');
+  if (kind === '量杯') return assetPair('assets/vessels/measure');
   if (kind === '冰沙杯') return assetPair('assets/vessels/blender');
   return assetPair('assets/vessels/serve');
+}
+
+function serveVesselImage(cupId) {
+  return cupId ? materialImage(cupId) : vesselImage('serve');
 }
 
 function toolImage(toolId) {
@@ -640,8 +645,8 @@ export class GameApp {
                 : step.expected.type === 'blend'
                   ? '启动冰沙机 1 档打碎'
                   : step.expected.type === 'heat'
-                    ? '蒸汽机加热至 65°'
-                    : '将雪克/冰沙内容倒入出品杯';
+                    ? '点蒸汽机，在弹窗中设定加热温度'
+                    : `将${mixVessel}倒入出品杯`;
 
     const steelBg = assetPair('assets/bg/counter').webp;
     this.root.innerHTML = `
@@ -681,7 +686,7 @@ export class GameApp {
               <div class="vessel serve ${e.cupId ? 'has-cup' : ''} ${this.pouring ? 'receiving' : ''}">
                 <div class="vessel-label">出品杯</div>
                 <div class="cup-visual" style="--cup:${CUP_COLORS[e.cupId] || '#bcd'}">
-                  ${pictureTag(vesselImage('serve'), {
+                  ${pictureTag(serveVesselImage(e.cupId), {
                     alt: '出品杯',
                     className: 'vessel-photo',
                     loading: 'lazy',
@@ -694,7 +699,7 @@ export class GameApp {
               </div>
               <div class="vessel mix ${e.shakeAnimating ? 'shaking' : ''} ${this.blending ? 'blending' : ''} ${this.pouring ? 'pouring' : ''}">
                 <div class="vessel-label">${mixVessel}</div>
-                <div class="shaker-visual">
+                <div class="shaker-visual ${mixVessel === '量杯' ? 'measure' : ''}">
                   ${pictureTag(vesselImage(mixVessel), {
                     alt: mixVessel,
                     className: 'vessel-photo',
@@ -885,7 +890,7 @@ export class GameApp {
     if (ex.type === 'shake') return `点一下雪克 = 摇满 ${ex.count} 下`;
     if (ex.type === 'strain') return '捞泡后倒入出品杯';
     if (ex.type === 'blend') return `启动冰沙机 ${ex.gear} 档打碎`;
-    if (ex.type === 'heat') return `蒸汽机加热至 ${ex.tempC || 65}°`;
+    if (ex.type === 'heat') return `蒸汽机设定加热至 ${ex.tempC || 65}°`;
     if (ex.type === 'pour') return `将 ${ex.from} 倒入 ${ex.to}`;
     return '';
   }
@@ -898,6 +903,18 @@ export class GameApp {
       max: ex.max ?? 700,
       target: ex.amountTarget ?? ex.fillLineCc,
       unitLabel: 'cc',
+      toleranceSteps: 0,
+    };
+  }
+
+  heatSliderItem(ex) {
+    return {
+      materialId: 'heat',
+      step: ex.step ?? 1,
+      min: ex.min ?? 40,
+      max: ex.max ?? 90,
+      target: ex.tempC ?? 65,
+      unitLabel: '°',
       toleranceSteps: 0,
     };
   }
@@ -985,7 +1002,7 @@ export class GameApp {
         }
         ${
           canHeat
-            ? `<button type="button" class="btn action" id="btn-heat">蒸汽机加热至 65°</button>`
+            ? `<button type="button" class="btn action" id="btn-heat">使用蒸汽机</button>`
             : ''
         }
         <button type="button" class="btn action pour" id="btn-pour" ${canPour ? '' : 'disabled'}>
@@ -1106,7 +1123,11 @@ export class GameApp {
     });
     this.root.querySelector('#btn-heat')?.addEventListener('click', (ev) => {
       this.pulsePress(ev.currentTarget);
-      this.applyResult(e.heat());
+      if (e.currentStep.expected.type !== 'heat') {
+        this.applyResult(e.heat());
+        return;
+      }
+      this.openDose({ kind: 'heat' });
     });
 
     this.root.querySelector('#btn-shake')?.addEventListener('click', (ev) => {
@@ -1170,6 +1191,12 @@ export class GameApp {
       if (item && (this.sliderValue == null || this._sliderFor !== dose.matId)) {
         this.sliderValue = item.min;
         this._sliderFor = dose.matId;
+      }
+    } else if (dose.kind === 'heat') {
+      const item = this.heatSliderItem(this.engine.currentStep.expected);
+      if (this.sliderValue == null || this._sliderFor !== 'heat') {
+        this.sliderValue = item.min;
+        this._sliderFor = 'heat';
       }
     }
     this.renderStation();
@@ -1300,6 +1327,20 @@ export class GameApp {
         photo
       );
     }
+    if (dose.kind === 'heat') {
+      const ex = this.engine.currentStep.expected;
+      if (!ex || ex.type !== 'heat') return '';
+      const item = this.heatSliderItem(ex);
+      return this.doseShell(
+        '蒸汽机',
+        `设定加热至 ${item.target}°`,
+        this.sliderDoseBody(item, {
+          confirmId: 'btn-heat-confirm',
+          confirmLabel: '确认加热',
+          onTargetNote: '✔ 已到目标温度，请确认',
+        })
+      );
+    }
     return '';
   }
 
@@ -1385,11 +1426,14 @@ export class GameApp {
     }
 
     const fillEx = dose?.kind === 'ice' ? e.currentStep.expected : null;
-    const sliderItem = fillEx?.type === 'fillIce'
-      ? this.iceSliderItem(fillEx)
-      : e.currentItem?.interaction === 'slider'
-        ? e.currentItem
-        : null;
+    const heatEx = dose?.kind === 'heat' ? e.currentStep.expected : null;
+    const sliderItem = heatEx?.type === 'heat'
+      ? this.heatSliderItem(heatEx)
+      : fillEx?.type === 'fillIce'
+        ? this.iceSliderItem(fillEx)
+        : e.currentItem?.interaction === 'slider'
+          ? e.currentItem
+          : null;
     const slider = modal.querySelector('#amount-slider');
     if (!slider || !sliderItem) return;
 
@@ -1405,13 +1449,17 @@ export class GameApp {
         if (!tag && readout) {
           const span = document.createElement('span');
           span.className = 'ok-tag';
-          span.textContent = fillEx ? '✔ 已到液位线，请确认' : '✔ 已对准，请确认加入';
+          span.textContent = heatEx
+            ? '✔ 已到目标温度，请确认'
+            : fillEx
+              ? '✔ 已到液位线，请确认'
+              : '✔ 已对准，请确认加入';
           readout.appendChild(span);
         }
-        modal.querySelector('#btn-slider-confirm, #btn-fill-confirm')?.classList.add('ready-pulse');
+        modal.querySelector('#btn-slider-confirm, #btn-fill-confirm, #btn-heat-confirm')?.classList.add('ready-pulse');
       } else {
         if (tag) tag.remove();
-        modal.querySelector('#btn-slider-confirm, #btn-fill-confirm')?.classList.remove('ready-pulse');
+        modal.querySelector('#btn-slider-confirm, #btn-fill-confirm, #btn-heat-confirm')?.classList.remove('ready-pulse');
       }
       const err = modal.querySelector('#dose-error');
       if (err) err.textContent = '';
@@ -1440,6 +1488,10 @@ export class GameApp {
     modal.querySelector('#btn-fill-confirm')?.addEventListener('click', (ev) => {
       this.pulsePress(ev.currentTarget);
       this.acceptDose(e.confirmFillSlider(fillEx.materialId, this.sliderValue), fillEx.materialId, true);
+    });
+    modal.querySelector('#btn-heat-confirm')?.addEventListener('click', (ev) => {
+      this.pulsePress(ev.currentTarget);
+      this.acceptDose(e.heat(this.sliderValue), null, true);
     });
   }
 

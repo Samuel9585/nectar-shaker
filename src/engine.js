@@ -395,7 +395,7 @@ export class DrinkGameEngine {
     return this._advance('捞泡完成，可以倒杯', 'success');
   }
 
-  heat() {
+  heat(tempC) {
     const step = this.currentStep;
     const action = this.variant.action;
     if (step.expected.type !== 'heat' || action.type !== 'heat') {
@@ -404,9 +404,16 @@ export class DrinkGameEngine {
     if (this.heatDone) {
       return this._soft('已经加热完成', 'warn');
     }
+    const target = step.expected.tempC ?? action.tempC ?? 65;
+    if (tempC == null || tempC === '') {
+      return this._fail('请设定加热温度', 'error');
+    }
+    const n = Number(tempC);
+    if (!Number.isFinite(n) || Math.round(n) !== Number(target)) {
+      return this._fail(`温度不准，请加热至 ${target}°`, 'error');
+    }
     this.heatDone = true;
-    const temp = action.tempC || 65;
-    return this._advance(`蒸汽机加热至 ${temp}°，可以倒杯`, 'success');
+    return this._advance(`蒸汽机加热至 ${target}°，可以倒杯`, 'success');
   }
 
   startBlend() {

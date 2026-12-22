@@ -1171,6 +1171,14 @@ body:has(.shell.home),
   bottom: 12%;
 }
 
+.shaker-visual.measure .fill-stage {
+  /* 量杯没有上盖，加料从杯口下方开始 */
+  left: 30%;
+  right: 36%;
+  top: 32%;
+  bottom: 14%;
+}
+
 .fill {
   position: absolute;
   left: 0;

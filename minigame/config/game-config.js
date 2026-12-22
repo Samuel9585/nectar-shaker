@@ -1421,7 +1421,7 @@ export default {
         "不另外加糖"
       ],
       "defaultSweetness": "7分糖",
-      "mixContainer": "雪克杯",
+      "mixContainer": "量杯",
       "levelId": "G04",
       "productName": "椰果奶茶",
       "size": "M热",
@@ -1486,7 +1486,7 @@ export default {
         "不另外加糖"
       ],
       "defaultSweetness": "7分糖",
-      "mixContainer": "雪克杯",
+      "mixContainer": "量杯",
       "levelId": "G04",
       "productName": "椰果奶茶",
       "size": "L热",
@@ -1683,7 +1683,7 @@ export default {
         "不另外加糖"
       ],
       "defaultSweetness": "7分糖",
-      "mixContainer": "雪克杯",
+      "mixContainer": "量杯",
       "levelId": "G05",
       "productName": "红豆奶茶",
       "size": "M热",
@@ -1748,7 +1748,7 @@ export default {
         "不另外加糖"
       ],
       "defaultSweetness": "7分糖",
-      "mixContainer": "雪克杯",
+      "mixContainer": "量杯",
       "levelId": "G05",
       "productName": "红豆奶茶",
       "size": "L热",
@@ -3064,12 +3064,12 @@ export default {
         },
         {
           "stepIndex": 2,
-          "stepName": "雪克杯加料",
-          "container": "雪克杯",
+          "stepName": "量杯加料",
+          "container": "量杯",
           "correctAction": "按顺序加料",
           "expected": {
             "type": "addSequence",
-            "target": "雪克杯",
+            "target": "量杯",
             "items": [
               {
                 "materialId": "M31",
@@ -3107,11 +3107,11 @@ export default {
         {
           "stepIndex": 3,
           "stepName": "定容",
-          "container": "雪克杯",
+          "container": "量杯",
           "correctAction": "拖动热水滑块至 350cc 液位线",
           "expected": {
             "type": "fillIce",
-            "target": "雪克杯",
+            "target": "量杯",
             "fillLineCc": 350,
             "materialId": "M57",
             "interaction": "slider",
@@ -3126,7 +3126,7 @@ export default {
         {
           "stepIndex": 4,
           "stepName": "蒸汽加热",
-          "container": "雪克杯",
+          "container": "量杯",
           "correctAction": "蒸汽机加热至 65°",
           "expected": {
             "type": "heat",
@@ -3141,7 +3141,7 @@ export default {
           "correctAction": "倒入杯中",
           "expected": {
             "type": "pour",
-            "from": "雪克杯",
+            "from": "量杯",
             "to": "出品杯"
           },
           "errorHint": "全部正确→制作正确"
@@ -3189,12 +3189,12 @@ export default {
         },
         {
           "stepIndex": 2,
-          "stepName": "雪克杯加料",
-          "container": "雪克杯",
+          "stepName": "量杯加料",
+          "container": "量杯",
           "correctAction": "按顺序加料",
           "expected": {
             "type": "addSequence",
-            "target": "雪克杯",
+            "target": "量杯",
             "items": [
               {
                 "materialId": "M31",
@@ -3232,11 +3232,11 @@ export default {
         {
           "stepIndex": 3,
           "stepName": "定容",
-          "container": "雪克杯",
+          "container": "量杯",
           "correctAction": "拖动热水滑块至 450cc 液位线",
           "expected": {
             "type": "fillIce",
-            "target": "雪克杯",
+            "target": "量杯",
             "fillLineCc": 450,
             "materialId": "M57",
             "interaction": "slider",
@@ -3251,7 +3251,7 @@ export default {
         {
           "stepIndex": 4,
           "stepName": "蒸汽加热",
-          "container": "雪克杯",
+          "container": "量杯",
           "correctAction": "蒸汽机加热至 65°",
           "expected": {
             "type": "heat",
@@ -3266,7 +3266,7 @@ export default {
           "correctAction": "倒入杯中",
           "expected": {
             "type": "pour",
-            "from": "雪克杯",
+            "from": "量杯",
             "to": "出品杯"
           },
           "errorHint": "全部正确→制作正确"
@@ -3568,12 +3568,12 @@ export default {
         },
         {
           "stepIndex": 2,
-          "stepName": "雪克杯加料",
-          "container": "雪克杯",
+          "stepName": "量杯加料",
+          "container": "量杯",
           "correctAction": "按顺序加料",
           "expected": {
             "type": "addSequence",
-            "target": "雪克杯",
+            "target": "量杯",
             "items": [
               {
                 "materialId": "M31",
@@ -3611,11 +3611,11 @@ export default {
         {
           "stepIndex": 3,
           "stepName": "定容",
-          "container": "雪克杯",
+          "container": "量杯",
           "correctAction": "拖动热水滑块至 350cc 液位线",
           "expected": {
             "type": "fillIce",
-            "target": "雪克杯",
+            "target": "量杯",
             "fillLineCc": 350,
             "materialId": "M57",
             "interaction": "slider",
@@ -3630,7 +3630,7 @@ export default {
         {
           "stepIndex": 4,
           "stepName": "蒸汽加热",
-          "container": "雪克杯",
+          "container": "量杯",
           "correctAction": "蒸汽机加热至 65°",
           "expected": {
             "type": "heat",
@@ -3645,7 +3645,7 @@ export default {
           "correctAction": "倒入杯中",
           "expected": {
             "type": "pour",
-            "from": "雪克杯",
+            "from": "量杯",
             "to": "出品杯"
           },
           "errorHint": "全部正确→制作正确"
@@ -3693,12 +3693,12 @@ export default {
         },
         {
           "stepIndex": 2,
-          "stepName": "雪克杯加料",
-          "container": "雪克杯",
+          "stepName": "量杯加料",
+          "container": "量杯",
           "correctAction": "按顺序加料",
           "expected": {
             "type": "addSequence",
-            "target": "雪克杯",
+            "target": "量杯",
             "items": [
               {
                 "materialId": "M31",
@@ -3736,11 +3736,11 @@ export default {
         {
           "stepIndex": 3,
           "stepName": "定容",
-          "container": "雪克杯",
+          "container": "量杯",
           "correctAction": "拖动热水滑块至 450cc 液位线",
           "expected": {
             "type": "fillIce",
-            "target": "雪克杯",
+            "target": "量杯",
             "fillLineCc": 450,
             "materialId": "M57",
             "interaction": "slider",
@@ -3755,7 +3755,7 @@ export default {
         {
           "stepIndex": 4,
           "stepName": "蒸汽加热",
-          "container": "雪克杯",
+          "container": "量杯",
           "correctAction": "蒸汽机加热至 65°",
           "expected": {
             "type": "heat",
@@ -3770,7 +3770,7 @@ export default {
           "correctAction": "倒入杯中",
           "expected": {
             "type": "pour",
-            "from": "雪克杯",
+            "from": "量杯",
             "to": "出品杯"
           },
           "errorHint": "全部正确→制作正确"
