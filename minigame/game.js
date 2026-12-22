@@ -109,26 +109,27 @@ const STATION_OF_ZONE = {
 const STATION_OF_DIRECT = Object.fromEntries(
   Object.entries(STATIONS).filter(([, station]) => station.direct).map(([key, station]) => [station.direct, key]),
 );
-// 实景操作台：热区坐标按 station-real 原图像素（1351×810）标注，换同构图的高清图时等比生效。
+// 实景操作台：热区坐标按 station-real 的 1024×576 基准标注（图片本身是 2560×1440，等比缩放）。
+// 换同构图的高清图时等比生效；换构图要重新标 spots 和 focus。
 const SCENE = {
   src: 'assets/bg/station-real',
-  w: 1351,
-  h: 810,
-  focus: { x: 265, y: 215, w: 835, h: 400 },
+  w: 1024,
+  h: 576,
+  focus: { x: 0, y: 30, w: 1024, h: 530 },
   spots: [
-    { key: 'hotWater', x: 318, y: 260, w: 67, h: 77 },
-    { key: 'water', x: 400, y: 242, w: 50, h: 76 },
-    { key: 'jasmine', x: 453, y: 242, w: 50, h: 76 },
-    { key: 'blackTea', x: 505, y: 242, w: 52, h: 76 },
-    { key: 'fructose', x: 495, y: 358, w: 50, h: 88 },
-    { key: 'microwave', x: 566, y: 398, w: 94, h: 54 },
-    { key: 'steamer', x: 660, y: 354, w: 44, h: 98 },
-    { key: 'blender', x: 708, y: 358, w: 52, h: 94 },
-    { key: 'ambient', x: 838, y: 334, w: 234, h: 106 },
-    { key: 'cold', x: 852, y: 440, w: 222, h: 26 },
-    { key: 'ice', x: 418, y: 448, w: 108, h: 22, inside: true },
-    { key: 'cups', x: 275, y: 472, w: 250, h: 128, inside: true },
-    { key: 'fridge', x: 778, y: 472, w: 312, h: 128, inside: true },
+    { key: 'hotWater', x: 72, y: 80, w: 104, h: 100 },
+    { key: 'water', x: 176, y: 58, w: 66, h: 100 },
+    { key: 'jasmine', x: 243, y: 58, w: 64, h: 100 },
+    { key: 'blackTea', x: 309, y: 58, w: 66, h: 100 },
+    { key: 'fructose', x: 293, y: 208, w: 64, h: 92 },
+    { key: 'microwave', x: 386, y: 258, w: 118, h: 70 },
+    { key: 'steamer', x: 511, y: 202, w: 50, h: 127 },
+    { key: 'blender', x: 572, y: 207, w: 57, h: 122 },
+    { key: 'ambient', x: 709, y: 176, w: 286, h: 144 },
+    { key: 'cold', x: 742, y: 318, w: 250, h: 22 },
+    { key: 'ice', x: 200, y: 322, w: 140, h: 20, inside: true },
+    { key: 'cups', x: 14, y: 356, w: 318, h: 156, inside: true },
+    { key: 'fridge', x: 655, y: 356, w: 365, h: 156, inside: true },
   ],
 };
 // 冰箱里按原包装手绘：外购品用袋装/瓶装/盒装，门店自调的装在果汁壶里。
@@ -1233,10 +1234,13 @@ function layout() {
   const width = view.width - left - view.right;
   const height = view.height - top - view.bottom;
   if (view.width > view.height + 80) {
-    const railW = Math.round(clamp(width * 0.4, 280, 430));
+    // 横屏：左侧订单栏收窄，操作台与订单栏等高并一直铺到屏幕右边。
+    // 右上角没有热区，被胶囊盖住也没关系，所以右边不再为胶囊和安全区留白。
+    const fullW = view.width - left - 4;
+    const railW = Math.round(clamp(fullW * 0.3, 250, 330));
     return {
       rail: { x: left + 8, y: top + 8, w: railW - 12, h: height - 16 },
-      deck: { x: left + railW + 4, y: top + 8, w: width - railW - 12, h: height - 16 },
+      deck: { x: left + railW + 4, y: top + 8, w: fullW - railW - 4, h: height - 16 },
     };
   }
   const railH = Math.round(height * 0.52);
@@ -2607,13 +2611,25 @@ function paintOverview(deck, engine) {
     frame.spots.forEach((spot) => paintSpot(spot, sameStation(active, spot.key)));
     return;
   }
-  const frame = sceneFrame(deck, img);
+  // 只保留 focus 框住的区域（设备到台脚），按宽高比缩放后在操作区里居中
+  const fit = Math.min(deck.w / SCENE.focus.w, deck.h / SCENE.focus.h);
+  const boxW = SCENE.focus.w * fit;
+  const boxH = SCENE.focus.h * fit;
+  const box = {
+    x: deck.x + (deck.w - boxW) / 2,
+    y: deck.y + (deck.h - boxH) / 2,
+    w: boxW,
+    h: boxH,
+  };
+  const frame = sceneFrame(box, img);
   ctx.save();
-  roundRect(deck.x, deck.y, deck.w, deck.h, 12);
+  roundRect(box.x, box.y, box.w, box.h, 12);
   ctx.clip();
   ctx.fillStyle = '#7d8185';
-  ctx.fillRect(deck.x, deck.y, deck.w, deck.h);
+  ctx.fillRect(box.x, box.y, box.w, box.h);
   const k = img.width / SCENE.w;
+  ctx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(
     img,
     frame.sx * k,
@@ -2637,11 +2653,14 @@ function paintOverview(deck, engine) {
   spots.forEach(({ key, r }) => {
     const station = STATIONS[key];
     if (station.direct) state.binPos[station.direct] = r;
-    hit(r.x - 3, r.y - 3, r.w + 6, r.h + 6, () => openStation(key));
+    // 热区至少 40pt 见方，小设备也好点；相邻设备靠得近，横向外扩收着点
+    const padX = Math.max(3, (40 - r.w) / 2);
+    const padY = Math.max(3, (40 - r.h) / 2);
+    hit(r.x - Math.min(padX, 5), r.y - padY, r.w + Math.min(padX, 5) * 2, r.h + padY * 2, () => openStation(key));
   });
   const focus = spots.find((spot) => spot.key === active);
   if (focus) paintSceneGlow(focus.r);
-  paintSceneLabels(spots, active, deck, frame.s);
+  paintSceneLabels(spots, active, box, frame.s);
   ctx.restore();
 }
 
@@ -2655,8 +2674,8 @@ function sceneFrame(deck, img) {
   cw = Math.min(cw, SCENE.w);
   ch = Math.min(ch, SCENE.h);
   const sx = clamp(f.x + f.w / 2 - cw / 2, 0, SCENE.w - cw);
-  // 底部贴住台脚，多出的高度留给上方墙面和菜单灯箱
-  const sy = clamp(f.y + f.h + 12 - ch, 0, SCENE.h - ch);
+  // 多出的高度上下均分：上面只露一点瓷砖墙，下面只露一点台脚，不再带出灯箱和大片地板
+  const sy = clamp(f.y + f.h / 2 - ch / 2, 0, SCENE.h - ch);
   const s = Math.min(deck.w / cw, deck.h / ch);
   return {
     sx,
@@ -2684,7 +2703,7 @@ function paintSceneGlow(r) {
 }
 
 function paintSceneLabels(spots, active, deck, scale) {
-  const size = clamp(Math.round(17 * scale), 9, 12);
+  const size = clamp(Math.round(18 * scale), 10, 13);
   const labelH = size + 7;
   ctx.font = `700 ${size}px sans-serif`;
   const order = [...spots].sort((a, b) => (b.key === active) - (a.key === active));
