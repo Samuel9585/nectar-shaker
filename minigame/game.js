@@ -128,7 +128,6 @@ const SCENE = {
     { key: 'ambient', x: 709, y: 176, w: 286, h: 144 },
     { key: 'cold', x: 742, y: 318, w: 250, h: 22 },
     { key: 'ice', x: 200, y: 322, w: 140, h: 20, inside: true },
-    { key: 'cups', x: 14, y: 356, w: 318, h: 156, inside: true },
     { key: 'fridge', x: 655, y: 356, w: 365, h: 156, inside: true },
   ],
 };
@@ -145,8 +144,8 @@ const PACKS = {
   M84: { shape: 'jug', color: '#f7a823' },
   M85: { shape: 'jug', color: '#f3c27a' },
 };
-// 实拍原包装放到 assets/packs/<id>.jpg 后把 id 加进来，就会替换手绘包装。
-const PACK_PHOTOS = new Set([]);
+// 实拍原包装放到 assets/packs/<id>.jpg 后把 id 加进来，就会替换手绘包装；没图的仍用上面的手绘造型兜底。
+const PACK_PHOTOS = new Set(Object.keys(PACKS));
 const TOOLS = {
   M02: 'slotted', M05: 'tongs', M09: 'slotted', M23: 'round', M31: 'jigger', M32: 'jigger',
   M34: 'jigger', M35: 'jigger', M44: 'jigger', M45: 'ice', M50: 'jigger', M51: 'round',
@@ -449,6 +448,7 @@ function warmAssets() {
   cups.forEach((cup) => preload(`assets/materials/${cup.id}`));
   shelf.slice(0, 24).forEach((mat) => preload(`assets/materials/${mat.id}`));
   ['slotted', 'tongs', 'round', 'jigger', 'ice'].forEach((id) => preload(`assets/tools/${id}`));
+  PACK_PHOTOS.forEach((id) => preload(`assets/packs/${id}`));
 }
 
 function clipText(text, max) {
@@ -1142,7 +1142,7 @@ function guide(engine) {
   const step = engine.currentStep;
   const expected = step.expected;
   if (engine.finished) return '制作正确';
-  if (expected.type === 'selectCup') return '打开「包材」取正确杯子并贴杯';
+  if (expected.type === 'selectCup') return '点左侧「出品杯」，取正确杯子并贴杯';
   if (expected.type === 'addSequence') {
     if (expected.requireStir && engine.sequenceDone && !engine.stirDone) return '物料已齐，请搅拌均匀';
     if (!engine.currentItem) return '本步物料已完成';
@@ -1920,6 +1920,32 @@ function paintVessel(key, x, y, w, h, label, image, layers = [], tint = 'rgba(18
     if (key === 'mix' && state.pouring) paintPourStream(well);
   });
   state.vessels[key] = { x, y, w, h, body: well };
+  if (opts.glow) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(20,200,180,0.9)';
+    ctx.shadowBlur = 10;
+    ctx.strokeStyle = '#14c8b4';
+    ctx.lineWidth = 2.5;
+    roundRect(x + 1, y + 1, w - 2, h - 2, 10);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (opts.badge) {
+    ctx.font = '700 12px sans-serif';
+    const badgeW = ctx.measureText(opts.badge).width + 16;
+    const bx = x + (w - badgeW) / 2;
+    const by = y + h - 30;
+    ctx.fillStyle = '#14c8b4';
+    roundRect(bx, by, badgeW, 22, 11);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(opts.badge, bx + badgeW / 2, by + 11.5);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+  }
+  if (opts.onTap) hit(x, y, w, h, opts.onTap);
 }
 
 function paintAction(engine, x, y, w, h) {
@@ -1981,7 +2007,11 @@ function paintAction(engine, x, y, w, h) {
     );
     return;
   }
-  if (expected.type === 'selectCup' || expected.type === 'addSequence' || expected.type === 'fillIce') {
+  if (expected.type === 'selectCup') {
+    paintButton(x, y, w, h, '取杯贴标', '#1a2e28', '#fff8ee', () => openStation('cups'));
+    return;
+  }
+  if (expected.type === 'addSequence' || expected.type === 'fillIce') {
     ctx.fillStyle = '#8a5a28';
     ctx.font = '600 12px sans-serif';
     ctx.textBaseline = 'middle';
@@ -1994,7 +2024,7 @@ function paintAction(engine, x, y, w, h) {
 function actionIsButton(engine) {
   const expected = engine.currentStep.expected;
   if (expected.type === 'addSequence' && expected.requireStir && engine.sequenceDone && !engine.stirDone) return true;
-  return expected.type === 'shake' || expected.type === 'strain' || expected.type === 'blend' || expected.type === 'heat' || expected.type === 'pour';
+  return expected.type === 'selectCup' || expected.type === 'shake' || expected.type === 'strain' || expected.type === 'blend' || expected.type === 'heat' || expected.type === 'pour';
 }
 
 function noteCopy(engine, w) {
@@ -2100,6 +2130,7 @@ function paintRail(rail, engine) {
 
   const gap = 8;
   const vesselW = (w - gap) / 2;
+  const pickCup = !engine.finished && engine.currentStep.expected.type === 'selectCup';
   const serveLayers = [...engine.baseAdded, ...(engine.poured ? engine.mixAdded : [])];
   const mixLayers = engine.poured
     ? []
@@ -2114,6 +2145,8 @@ function paintRail(rail, engine) {
     serveImage(engine),
     serveLayers,
     CUP_COLORS[engine.cupId] || 'rgba(188,214,224,0.55)',
+    // 取杯贴标发生在订单旁、进吧台之前：第一步直接点左侧出品杯取杯
+    pickCup ? { glow: true, badge: '点此取杯贴标', onTap: () => openStation('cups') } : {},
   );
   const mixName = mixVesselName(engine);
   paintVessel(
@@ -2552,7 +2585,7 @@ function overviewLayout(deck) {
     : [['tea', 3], ['fructose', 1.5], ['blender', 1.4], ['ambient', 2.6]];
   const spots = [
     ...rowSlots(x, w, gap, top).map((slot) => ({ ...slot, y, h: wallH })),
-    ...rowSlots(x, w, gap, [['cups', 1.5], ['cold', 4.5]]).map((slot) => ({ ...slot, y: y + wallH + gap, h: counterH })),
+    ...rowSlots(x, w, gap, [['cold', 1]]).map((slot) => ({ ...slot, y: y + wallH + gap, h: counterH })),
     ...rowSlots(x, w, gap, [['ice', 1.5], ['fridge', 4.5]]).map((slot) => ({
       ...slot,
       y: y + wallH + counterH + gap * 2,
