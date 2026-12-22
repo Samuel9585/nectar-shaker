@@ -1759,14 +1759,31 @@ function paintFillLayers(x, y, w, h, rows, engine, { showLine = false, wobble = 
       const lh = Math.max(5, layerH - 1);
       const ice = row.materialId === 'M45' || row.materialId === 'M57';
       ctx.globalAlpha = newest ? 0.2 + 0.75 * popEase : 0.9;
-      ctx.fillStyle = ice ? '#dff6ff' : MAT_COLORS[row.materialId] || CUP_COLORS[row.materialId] || '#e2a35a';
-      roundRect(x + 1, ly, Math.max(4, w - 2), lh, 4);
-      ctx.fill();
+      const fallbackColor = ice ? '#dff6ff' : MAT_COLORS[row.materialId] || CUP_COLORS[row.materialId] || '#e2a35a';
+      const layerW = Math.max(4, w - 2);
+      const hasPhoto = pictureCover(`assets/materials/${row.materialId}`, x + 1, ly, layerW, lh, 4, fallbackColor);
+      if (hasPhoto) {
+        ctx.fillStyle = 'rgba(255,255,255,0.22)';
+        roundRect(x + 1, ly, layerW, lh, 4);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+        ctx.lineWidth = 0.8;
+        roundRect(x + 1, ly, layerW, lh, 4);
+        ctx.stroke();
+      }
       if (lh >= 11) {
-        ctx.fillStyle = ice ? '#2a5b6c' : 'rgba(28,24,15,0.84)';
-        ctx.font = '600 9px sans-serif';
+        const caption = clipText(layerCaption(engine, row), w - 4);
+        const textY = ly + Math.min(lh - 2, 11);
+        ctx.font = '700 9px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(clipText(layerCaption(engine, row), w - 4), x + w / 2, ly + Math.min(lh - 2, 11));
+        if (hasPhoto) {
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+          ctx.strokeText(caption, x + w / 2, textY);
+        }
+        ctx.fillStyle = ice && !hasPhoto ? '#2a5b6c' : 'rgba(28,24,15,0.9)';
+        ctx.fillText(caption, x + w / 2, textY);
         ctx.textAlign = 'left';
       }
       ctx.globalAlpha = 1;
