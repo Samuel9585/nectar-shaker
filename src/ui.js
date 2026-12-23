@@ -6,7 +6,6 @@ import {
   snapSliderValue,
 } from './engine.js';
 import { isBgmOn, playFeedback, startBgm, toggleBgm } from './audio.js';
-import { codeAllowed, loadInviteCodes, readSavedCode, saveCode } from './invite.js';
 
 const CUP_COLORS = {
   M46: '#9fd6e8',
@@ -287,14 +286,11 @@ export class GameApp {
     this.pickedMatId = null;
     this.dose = null;
     this._fxBusy = false;
-    this.inviteOk = false;
-    this.inviteCodes = [];
   }
 
   start() {
     this.clearModal();
-    this.renderInvite('正在核对邀请码…');
-    this.bootInvite();
+    this.renderHome();
     const unlock = () => {
       startBgm();
       window.removeEventListener('pointerdown', unlock);
@@ -342,84 +338,7 @@ export class GameApp {
     });
   }
 
-  async bootInvite() {
-    try {
-      this.inviteCodes = await loadInviteCodes();
-      if (codeAllowed(readSavedCode(), this.inviteCodes)) {
-        this.inviteOk = true;
-        this.renderHome();
-        return;
-      }
-      this.renderInvite();
-    } catch (error) {
-      this.renderInvite(error.message || '邀请码列表读取失败', true);
-    }
-  }
-
-  renderInvite(message = '', failed = false) {
-    this.clearModal();
-    const homeBg = assetPair('assets/bg/home-store');
-    this.root.innerHTML = `
-      <div class="shell home store-home invite-home">
-        <div class="home-scene" aria-hidden="true">
-          ${pictureTag(homeBg, {
-            alt: '',
-            className: 'home-scene-photo',
-            loading: 'eager',
-            fetchpriority: 'high',
-            width: 1600,
-            height: 900,
-          })}
-          <div class="home-scene-veil"></div>
-        </div>
-        <form class="invite-card" id="invite-form">
-          <p class="eyebrow">门店实训</p>
-          <h1>悸动摇摇乐</h1>
-          <p class="lede">输入邀请码后开始练习</p>
-          <label>
-            邀请码
-            <input id="invite-input" name="invite" maxlength="32" autocomplete="one-time-code" spellcheck="false" ${failed || message.startsWith('正在') ? 'disabled' : ''} />
-          </label>
-          <p class="invite-error" id="invite-error">${message}</p>
-          ${
-            failed
-              ? '<button type="button" class="btn" id="invite-retry">重新读取</button>'
-              : '<button type="submit" class="btn" id="invite-submit">进入游戏</button>'
-          }
-        </form>
-      </div>
-    `;
-    const input = this.root.querySelector('#invite-input');
-    if (input && !input.disabled) input.focus();
-    this.root.querySelector('#invite-retry')?.addEventListener('click', () => {
-      this.renderInvite('正在核对邀请码…');
-      this.bootInvite();
-    });
-    this.root.querySelector('#invite-form')?.addEventListener('submit', (event) => {
-      event.preventDefault();
-      const value = input?.value || '';
-      const error = this.root.querySelector('#invite-error');
-      if (!this.inviteCodes.length) {
-        if (error) error.textContent = '邀请码列表还没准备好';
-        return;
-      }
-      if (!codeAllowed(value, this.inviteCodes)) {
-        if (error) error.textContent = '邀请码不正确';
-        input?.focus();
-        return;
-      }
-      saveCode(value);
-      this.inviteOk = true;
-      playFeedback('ok');
-      this.renderHome();
-    });
-  }
-
   renderHome() {
-    if (!this.inviteOk) {
-      this.renderInvite();
-      return;
-    }
     this.clearModal();
     this.ensureProductPreloads();
     const products = [...new Map(this.config.variants.map((v) => [v.levelId, v.productName])).entries()];

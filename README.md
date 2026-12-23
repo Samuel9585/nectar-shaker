@@ -22,13 +22,6 @@ npm run preview
 
 推送到 `main` 后，GitHub Actions 会自动构建并部署到 GitHub Pages。
 
-## 邀请码
-
-开局需要输入邀请码。名单只有一份：`public/invite-codes.json`。比对时不区分大小写，并忽略空格和短横线。
-
-- **H5**：读线上名单 [https://samuel9585.github.io/nectar-shaker/invite-codes.json](https://samuel9585.github.io/nectar-shaker/invite-codes.json)，改完推送到 `main` 即生效。
-- **微信小游戏**：request 合法域名要求 ICP 备案，`github.io` 加不进去，所以名单打包进代码。改完名单后运行 `npm run minigame:sync` 生成 `minigame/config/invite-codes.js`，再重新上传小游戏并提审。
-
 ## 玩法
 
 1. 选择产品与规格（M 冰 / L 冰；奶茶另有 M 热 / L 热）

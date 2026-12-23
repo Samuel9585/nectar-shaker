@@ -4,7 +4,6 @@
  * 用微信开发者工具打开 minigame/，方向与网页操作台一样是横屏。
  */
 import config from './config/game-config.js';
-import inviteList from './config/invite-codes.js';
 import {
   DrinkGameEngine,
   formatAmount,
@@ -188,13 +187,8 @@ const shelf = config.materials.filter((mat) => mat.inUse !== false && mat.zone !
 const MAT_BY_ID = Object.fromEntries(config.materials.map((mat) => [mat.id, mat]));
 const images = {};
 
-const INVITE_KEY = 'nectar-shaker-invite';
-
 const state = {
-  screen: 'invite',
-  inviteOk: false,
-  inviteText: '',
-  inviteMessage: '',
+  screen: 'home',
   engine: null,
   station: null,
   buttons: [],
@@ -1473,141 +1467,7 @@ function paintHomeGrid(gridX, gridTop, gridW, gridBottom, cols, cardH, gap) {
   }
 }
 
-function normalizeInvite(value) {
-  return String(value || '')
-    .trim()
-    .toUpperCase()
-    .replace(/[\s-]/g, '');
-}
-
-const INVITE_CODES = inviteList.map(normalizeInvite).filter(Boolean);
-
-function readInviteSave() {
-  try {
-    if (typeof wx.getStorageSync === 'function') return wx.getStorageSync(INVITE_KEY) || '';
-  } catch (error) {
-    return '';
-  }
-  return '';
-}
-
-function saveInvite(code) {
-  try {
-    if (typeof wx.setStorageSync === 'function') wx.setStorageSync(INVITE_KEY, normalizeInvite(code));
-  } catch (error) {
-    // 写不进本地时，本次打开仍然可以进入。
-  }
-}
-
-function hideInviteKeyboard() {
-  if (typeof wx.hideKeyboard === 'function') wx.hideKeyboard();
-}
-
-function openInviteKeyboard() {
-  if (state.screen !== 'invite') return;
-  if (typeof wx.showKeyboard !== 'function') return;
-  wx.showKeyboard({
-    defaultValue: state.inviteText,
-    maxLength: 32,
-    multiple: false,
-    confirmHold: false,
-    confirmType: 'done',
-  });
-}
-
-function enterWithInvite() {
-  const code = normalizeInvite(state.inviteText);
-  if (!code || !INVITE_CODES.includes(code)) {
-    state.inviteMessage = '邀请码不正确';
-    playFeedback('error');
-    render();
-    return;
-  }
-  saveInvite(code);
-  state.inviteOk = true;
-  state.screen = 'home';
-  state.inviteMessage = '';
-  hideInviteKeyboard();
-  playFeedback('ok');
-  render();
-}
-
-function bootInvite() {
-  if (INVITE_CODES.includes(normalizeInvite(readInviteSave()))) {
-    state.inviteOk = true;
-    state.screen = 'home';
-  } else {
-    state.screen = 'invite';
-  }
-  state.inviteMessage = '';
-  render();
-}
-
-function paintInvite() {
-  paintPhoto('assets/bg/home-store');
-  const veil = ctx.createLinearGradient(0, 0, 0, view.height);
-  veil.addColorStop(0, 'rgba(18,14,10,0.58)');
-  veil.addColorStop(1, 'rgba(18,14,10,0.74)');
-  ctx.fillStyle = veil;
-  ctx.fillRect(0, 0, view.width, view.height);
-
-  const cardW = Math.min(360, view.width - view.left - view.right - 36);
-  const cardH = 196;
-  const x = (view.width - cardW) / 2;
-  const y = Math.max(view.top + 16, (view.height - cardH) / 2);
-  ctx.fillStyle = 'rgba(255,250,243,0.95)';
-  roundRect(x, y, cardW, cardH, 16);
-  ctx.fill();
-
-  ctx.fillStyle = '#8a5a28';
-  ctx.font = '600 11px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('门店实训', x + cardW / 2, y + 26);
-  ctx.fillStyle = '#241c16';
-  ctx.font = '700 24px sans-serif';
-  ctx.fillText('调饮大师', x + cardW / 2, y + 54);
-  ctx.fillStyle = '#6d6258';
-  ctx.font = '400 12px sans-serif';
-  ctx.fillText('输入邀请码后开始练习', x + cardW / 2, y + 76);
-
-  const fieldX = x + 18;
-  const fieldY = y + 90;
-  const fieldW = cardW - 36;
-  ctx.fillStyle = '#fff';
-  roundRect(fieldX, fieldY, fieldW, 36, 10);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(80,56,32,0.18)';
-  ctx.lineWidth = 1;
-  roundRect(fieldX, fieldY, fieldW, 36, 10);
-  ctx.stroke();
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  if (state.inviteText) {
-    ctx.fillStyle = '#241c16';
-    ctx.font = '600 15px sans-serif';
-    ctx.fillText(clipText(state.inviteText, fieldW - 20), fieldX + 10, fieldY + 18);
-  } else {
-    ctx.fillStyle = '#9a8d80';
-    ctx.font = '400 14px sans-serif';
-    ctx.fillText('请输入邀请码', fieldX + 10, fieldY + 18);
-  }
-  hit(fieldX, fieldY, fieldW, 36, openInviteKeyboard);
-
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#c4473a';
-  ctx.font = '400 12px sans-serif';
-  ctx.fillText(state.inviteMessage || ' ', x + cardW / 2, y + 144);
-
-  paintButton(x + 18, y + 154, cardW - 36, 30, '进入游戏', '#2c4a3e', '#f7f1e6', enterWithInvite, false, 14);
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-}
-
 function paintHome() {
-  if (!state.inviteOk) {
-    paintInvite();
-    return;
-  }
   paintPhoto('assets/bg/home-store');
   const veil = ctx.createLinearGradient(0, 0, 0, view.height);
   veil.addColorStop(0, 'rgba(18,14,10,0.58)');
@@ -3521,8 +3381,7 @@ function render() {
   state.buttons = [];
   state.deck = null;
   ctx.clearRect(0, 0, view.width, view.height);
-  if (state.screen === 'invite' || !state.inviteOk) paintInvite();
-  else if (state.screen === 'play' && state.engine) paintPlay();
+  if (state.screen === 'play' && state.engine) paintPlay();
   else paintHome();
   rendering = false;
   if (needsAnim()) ensureAnimLoop();
@@ -3656,23 +3515,6 @@ if (typeof wx.onWindowResize === 'function') {
   });
 }
 
-if (typeof wx.onKeyboardInput === 'function') {
-  wx.onKeyboardInput((res) => {
-    if (state.screen !== 'invite') return;
-    state.inviteText = String(res.value || '').slice(0, 32);
-    if (state.inviteMessage === '邀请码不正确') state.inviteMessage = '';
-    render();
-  });
-}
-if (typeof wx.onKeyboardConfirm === 'function') {
-  wx.onKeyboardConfirm((res) => {
-    if (state.screen !== 'invite') return;
-    state.inviteText = String(res.value || state.inviteText).slice(0, 32);
-    enterWithInvite();
-  });
-}
-
 measure();
 warmAssets();
 render();
-bootInvite();

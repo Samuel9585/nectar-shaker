@@ -25,13 +25,6 @@ fs.writeFileSync(
   `// 由 scripts/sync-minigame.mjs 从 config/game-config.json 生成，不要手改。\nexport default ${config.trimEnd()};\n`,
 );
 
-// 邀请码：H5 读线上 JSON，小游戏把同一份名单打包进代码（request 域名要备案，github.io 加不进去）。
-const invite = JSON.parse(fs.readFileSync(path.join(root, 'public/invite-codes.json'), 'utf8'));
-fs.writeFileSync(
-  path.join(out, 'config/invite-codes.js'),
-  `// 由 scripts/sync-minigame.mjs 从 public/invite-codes.json 生成，不要手改。\nexport default ${JSON.stringify(invite.codes, null, 2)};\n`,
-);
-
 function copyAssetTree(from, to) {
   for (const name of fs.readdirSync(from)) {
     const src = path.join(from, name);
