@@ -215,6 +215,8 @@ const state = {
   splashUntil: 0,
   layerPopUntil: 0,
   layerPopCount: 0,
+  layerPopKey: '',
+  splashKey: '',
   stirStart: 0,
   stirUntil: 0,
   rejectStart: 0,
@@ -709,22 +711,24 @@ function ensureAnimLoop() {
   animRaf = requestFrame(tick);
 }
 
-function kickSplash(ms = 450) {
+// vesselKey：只在这只杯子上溅水花（'serve' 出品杯 / 'mix' 雪克杯·量杯·冰沙杯）
+function kickSplash(ms = 450, vesselKey = 'mix') {
   state.splashStart = Date.now();
   state.splashUntil = state.splashStart + ms;
+  state.splashKey = vesselKey;
   ensureAnimLoop();
 }
 
 function kickShake(ms = 560) {
   state.shakeStart = Date.now();
   state.shakeUntil = state.shakeStart + ms;
-  kickSplash(450);
+  kickSplash(450, 'mix');
 }
 
 function kickStir() {
   state.stirStart = Date.now();
   state.stirUntil = state.stirStart + 520;
-  kickSplash(420);
+  kickSplash(420, state.engine?.currentStep?.expected?.target === '出品杯' ? 'serve' : 'mix');
 }
 
 function kickReject() {
@@ -733,8 +737,9 @@ function kickReject() {
   ensureAnimLoop();
 }
 
-function bumpLayerPop(count, delay = 0) {
+function bumpLayerPop(count, delay = 0, vesselKey = 'mix') {
   state.layerPopCount = count;
+  state.layerPopKey = vesselKey;
   // delay：勺子/量杯倒料的那一刻才让新料层长出来
   state.layerPopUntil = Date.now() + delay + 380;
   ensureAnimLoop();
@@ -885,7 +890,7 @@ function beginPour() {
   state.pouring = true;
   state.pourStart = Date.now();
   state.pourUntil = state.pourStart + 620;
-  kickSplash(620);
+  kickSplash(620, 'serve');
   ensureAnimLoop();
   setTimeout(() => {
     state.pouring = false;
@@ -1103,12 +1108,13 @@ function apply(result, opts = {}) {
     const count = toMixer
       ? engine.mixAdded.length + (engine.iceFilled ? 1 : 0)
       : engine.baseAdded.length + (engine.poured ? engine.mixAdded.length : 0);
-    bumpLayerPop(count, delay);
+    const vesselKey = toMixer ? 'mix' : 'serve';
+    bumpLayerPop(count, delay, vesselKey);
     // 有勺子/量杯动画时，水花等倒下去那一刻再起（paintFx 里触发）
-    if (!delay) kickSplash(360);
+    if (!delay) kickSplash(360, vesselKey);
   }
   if (result.feedbackKey === 'shake') kickShake();
-  if (result.feedbackKey === 'blend') kickSplash(480);
+  if (result.feedbackKey === 'blend') kickSplash(480, 'mix');
   if (result.feedbackKey === 'success') {
     spawnSparks(view.width * 0.5, view.height * 0.35, '#e2a35a');
     ensureAnimLoop();
@@ -1756,9 +1762,10 @@ function paintFillLayers(x, y, w, h, rows, engine, { showLine = false, wobble = 
   ctx.fillText(label, x + w - labelW + 5, lineY - 3);
 }
 
-function paintSplash(x, y, w, h) {
+function paintSplash(x, y, w, h, vesselKey) {
   const now = Date.now();
   if (!state.splashStart || now >= state.splashUntil) return;
+  if (state.splashKey && state.splashKey !== vesselKey) return;
   const span = Math.max(1, state.splashUntil - state.splashStart);
   const t = clamp((now - state.splashStart) / span, 0, 1);
   const ease = 1 - (1 - t) ** 2;
@@ -1857,9 +1864,9 @@ function paintVessel(key, x, y, w, h, label, image, layers = [], tint = 'rgba(18
     paintFillLayers(stage.x, stage.y, stage.w, stage.h, pending ? layers.slice(0, Math.max(0, layers.length - pending)) : layers, state.engine, {
       showLine: !!opts.showLine,
       wobble: key === 'mix' && state.blending ? 0.8 : 0,
-      noPop: pending > 0,
+      noPop: pending > 0 || (state.layerPopKey && state.layerPopKey !== key),
     });
-    paintSplash(well.x, well.y, well.w, well.h);
+    paintSplash(well.x, well.y, well.w, well.h, key);
     if (key === 'mix' && state.pouring) paintPourStream(well);
   });
   state.vessels[key] = { x, y, w, h, body: well, measure: String(image).endsWith('/measure') };
@@ -3495,7 +3502,7 @@ function paintFlyTool(item, t) {
   if (t > POUR_AT + 0.1) landFly(item);
   if (!item.splashed && t >= POUR_AT + 0.06) {
     item.splashed = true;
-    kickSplash(420);
+    kickSplash(420, item.vesselKey);
   }
   const style = item.style;
   const liquid = style.shape === 'cup';
