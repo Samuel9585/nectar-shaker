@@ -615,6 +615,25 @@ const SCOOP_KEYS = [
   { t: 1, s: 1 },
 ];
 
+// 取料动画：工具在原料处舀/量 → 移到杯口上方 → 倾斜倒料 → 收回。
+// lip 是勺口/杯嘴在工具局部坐标里的位置（工具以勺心/杯心为原点），pour 是倒料时的倾斜角（弧度，负 = 逆时针）。
+const TOOL_STYLE = {
+  slotted: { shape: 'spoon', rx: 13, ry: 11, handle: 44, holes: true, lip: [-13, 0], pour: -1.0, grains: 7, grain: 2.6 },
+  round: { shape: 'spoon', rx: 12, ry: 12, handle: 40, holes: false, lip: [-12, 0], pour: -1.0, grains: 6, grain: 3.1 },
+  ice: { shape: 'spoon', rx: 16, ry: 13, handle: 34, holes: false, lip: [-16, 0], pour: -1.1, grains: 5, grain: 3, cube: true },
+  jigger: { shape: 'cup', w: 28, h: 34, lip: [-14, -17], pour: -1.35, grains: 0 },
+  tongs: { shape: 'tongs', lip: [-16, 0], pour: -0.14, grains: 1, grain: 4.6 },
+};
+const FLY_DUR = 1150;
+const POUR_AT = 0.62;
+const POUR_END = 0.88;
+
+function rotatePoint(x, y, angle) {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return [x * c - y * s, x * s + y * c];
+}
+
 function withCupMotion(box, motion, draw) {
   if (!motion) {
     draw();
@@ -714,9 +733,10 @@ function kickReject() {
   ensureAnimLoop();
 }
 
-function bumpLayerPop(count) {
+function bumpLayerPop(count, delay = 0) {
   state.layerPopCount = count;
-  state.layerPopUntil = Date.now() + 380;
+  // delay：勺子/量杯倒料的那一刻才让新料层长出来
+  state.layerPopUntil = Date.now() + delay + 380;
   ensureAnimLoop();
 }
 
@@ -790,23 +810,70 @@ function spawnFly(matId, toMixer) {
       target?.body ? target.body.y + target.body.h * 0.62 : view.height * 0.4,
       MAT_COLORS[matId] || '#e2a35a',
     );
-    return;
+    return 0;
   }
   const now = Date.now();
+  const tool = TOOLS[matId] || 'slotted';
+  const style = TOOL_STYLE[tool] || TOOL_STYLE.slotted;
+  const body = target.body;
+  const scale = clamp(body.w / 100, 0.85, 1.3);
+  const angle = style.pour;
+  const lip = rotatePoint(style.lip[0] * scale, style.lip[1] * scale, angle);
+  const cx = body.x + body.w * (target.measure ? 0.46 : 0.5);
+  // 杯口位置：出品杯矮、口在中上部；雪克杯口在顶部瓶颈；量杯居中偏上
+  const mouth = toMixer ? (target.measure ? 0.2 : 0.1) : 0.3;
+  const lipY = body.y + body.h * mouth;
   state.fx.push({
     type: 'fly',
     matId,
-    tool: TOOLS[matId] || 'slotted',
+    tool,
+    style,
     vesselKey,
+    scale,
+    angle,
     x0: from.x + from.w / 2,
     y0: from.y + from.h / 2,
-    x1: target.body.x + target.body.w / 2,
-    y1: target.body.y + target.body.h * (toMixer ? 0.62 : 0.42),
-    color: MAT_COLORS[matId] || CUP_COLORS[matId] || '#e2a35a',
+    // 悬停点：倾倒角度下，勺口/杯嘴正好在杯子正上方
+    hx: cx - lip[0],
+    hy: lipY - lip[1],
+    x1: cx,
+    y1: body.y + body.h * (mouth + 0.22),
+    halfW: body.w * 0.12,
+    color: MAT_COLORS[matId] || CUP_COLORS[matId] || PACKS[matId]?.color || '#e2a35a',
     t0: now,
-    dur: 560,
+    dur: FLY_DUR,
     caught: false,
+    splashed: false,
   });
+  ensureAnimLoop();
+  return FLY_DUR * POUR_AT;
+}
+
+// 取杯：杯子从包材架上落到左侧出品杯位，再"啪"地贴上标签（不是用勺子加料）。
+function spawnCupDrop(cupId) {
+  const from = state.binPos[cupId];
+  const target = state.vessels.serve;
+  state.pressId = cupId;
+  state.pressStart = Date.now();
+  state.pressUntil = state.pressStart + 450;
+  if (!from || !target?.body) {
+    spawnSparks(view.width * 0.2, view.height * 0.5, '#14c8b4');
+    return;
+  }
+  const body = target.body;
+  state.fx.push({
+    type: 'cup',
+    cupId,
+    x0: from.x + from.w / 2,
+    y0: from.y + from.h / 2,
+    x1: body.x + body.w / 2,
+    y1: body.y + body.h * 0.6,
+    size0: Math.max(28, Math.min(from.w, from.h)),
+    size1: Math.min(body.w * 0.62, body.h * 0.5),
+    t0: Date.now(),
+    dur: 640,
+  });
+  setTimeout(() => spawnSparks(body.x + body.w / 2, body.y + body.h * 0.62, '#14c8b4'), 560);
   ensureAnimLoop();
 }
 
@@ -1028,15 +1095,17 @@ function apply(result, opts = {}) {
   }
   closeDose();
   if (state.station && !sameStation(activeStation(state.engine), state.station)) closeStation();
+  if (opts.cupId) spawnCupDrop(opts.cupId);
   if (opts.matId) {
     const toMixer = opts.toMixer !== false;
-    spawnFly(opts.matId, toMixer);
+    const delay = spawnFly(opts.matId, toMixer);
     const engine = state.engine;
     const count = toMixer
       ? engine.mixAdded.length + (engine.iceFilled ? 1 : 0)
       : engine.baseAdded.length + (engine.poured ? engine.mixAdded.length : 0);
-    bumpLayerPop(count);
-    kickSplash(360);
+    bumpLayerPop(count, delay);
+    // 有勺子/量杯动画时，水花等倒下去那一刻再起（paintFx 里触发）
+    if (!delay) kickSplash(360);
   }
   if (result.feedbackKey === 'shake') kickShake();
   if (result.feedbackKey === 'blend') kickSplash(480);
@@ -1603,26 +1672,37 @@ function vesselMotion(key) {
   return null;
 }
 
-function paintFillLayers(x, y, w, h, rows, engine, { showLine = false, wobble = 0 } = {}) {
+function pendingPours(vesselKey) {
+  const now = Date.now();
+  let count = 0;
+  state.fx.forEach((item) => {
+    if (item.type === 'fly' && item.vesselKey === vesselKey && now < item.t0 + item.dur * POUR_AT) count += 1;
+  });
+  return count;
+}
+
+function paintFillLayers(x, y, w, h, rows, engine, { showLine = false, wobble = 0, noPop = false } = {}) {
   if (w < 8 || h < 8) return;
   const now = Date.now();
   if (rows.length) {
     const count = rows.length;
     let layerH = count >= 6 ? 12 : count >= 4 ? 16 : 20;
     if (count * layerH > h - 2) layerH = (h - 2) / count;
-    const pop = now < state.layerPopUntil ? clamp(1 - (state.layerPopUntil - now) / 380, 0, 1) : 1;
+    const popping = !noPop && now < state.layerPopUntil;
+    const pop = popping ? clamp(1 - (state.layerPopUntil - now) / 380, 0, 1) : 1;
     const popEase = 1 - (1 - pop) ** 3;
     ctx.save();
     ctx.beginPath();
     ctx.rect(x, y, w, h);
     ctx.clip();
     rows.forEach((row, index) => {
-      const newest = index === rows.length - 1 && now < state.layerPopUntil;
-      const slide = newest ? (1 - popEase) * -12 : 0;
-      const ly = y + h - (index + 1) * layerH + slide + Math.sin(now / 160 + index) * wobble;
-      const lh = Math.max(5, layerH - 1);
+      const newest = index === rows.length - 1 && popping;
+      const fullH = Math.max(5, layerH - 1);
+      // 新料从杯底往上"涨"起来，而不是整块弹出
+      const lh = newest ? Math.max(2, fullH * (0.12 + 0.88 * popEase)) : fullH;
+      const ly = y + h - (index + 1) * layerH + (fullH - lh) + Math.sin(now / 160 + index) * wobble;
       const ice = row.materialId === 'M45' || row.materialId === 'M57';
-      ctx.globalAlpha = newest ? 0.2 + 0.75 * popEase : 0.9;
+      ctx.globalAlpha = newest ? 0.45 + 0.5 * popEase : 0.9;
       const fallbackColor = ice ? '#dff6ff' : MAT_COLORS[row.materialId] || CUP_COLORS[row.materialId] || '#e2a35a';
       const layerW = Math.max(4, w - 2);
       const hasPhoto = pictureCover(`assets/materials/${row.materialId}`, x + 1, ly, layerW, lh, 4, fallbackColor);
@@ -1772,14 +1852,17 @@ function paintVessel(key, x, y, w, h, label, image, layers = [], tint = 'rgba(18
           w: well.w * 0.4,
           h: well.h * 0.5,
         };
-    paintFillLayers(stage.x, stage.y, stage.w, stage.h, layers, state.engine, {
+    // 勺子/量杯还没倒下去的料，先不画出来
+    const pending = pendingPours(key);
+    paintFillLayers(stage.x, stage.y, stage.w, stage.h, pending ? layers.slice(0, Math.max(0, layers.length - pending)) : layers, state.engine, {
       showLine: !!opts.showLine,
       wobble: key === 'mix' && state.blending ? 0.8 : 0,
+      noPop: pending > 0,
     });
     paintSplash(well.x, well.y, well.w, well.h);
     if (key === 'mix' && state.pouring) paintPourStream(well);
   });
-  state.vessels[key] = { x, y, w, h, body: well };
+  state.vessels[key] = { x, y, w, h, body: well, measure: String(image).endsWith('/measure') };
   if (opts.glow) {
     ctx.save();
     ctx.shadowColor = 'rgba(20,200,180,0.9)';
@@ -2170,7 +2253,7 @@ function walkStation(body, engine, key, { paint = false, hits = false, frozen = 
       hits,
       frozen,
       onTap: isCup
-        ? () => apply(engine.selectCup(mat.id), { matId: mat.id, toMixer: false })
+        ? () => apply(engine.selectCup(mat.id), { cupId: mat.id })
         : () => onMaterial(mat.id),
     });
   });
@@ -3334,28 +3417,312 @@ function paintFx() {
       ctx.globalAlpha = 1;
       return;
     }
-    if (item.type === 'fly') {
-      const ease = flyEase(t);
-      if (t > 0.92) landFly(item);
-      const px = item.x0 + (item.x1 - item.x0) * ease;
-      const py = item.y0 + (item.y1 - item.y0) * ease - Math.sin(Math.PI * ease) * 36;
-      const scale = 1 - ease * 0.16;
-      const alpha = t < 0.08 ? t / 0.08 : 1;
+    if (item.type === 'fly') paintFlyTool(item, t);
+    if (item.type === 'cup') paintCupDrop(item, t);
+  });
+}
+
+function paintCupDrop(item, t) {
+  const ease = easeInOutQuad(t);
+  const size = lerp(item.size0, item.size1, ease);
+  const px = lerp(item.x0, item.x1, ease);
+  const py = lerp(item.y0, item.y1, ease) - Math.sin(Math.PI * ease) * 30;
+  ctx.save();
+  ctx.globalAlpha = t < 0.08 ? t / 0.08 : t > 0.88 ? Math.max(0, 1 - (t - 0.88) / 0.12) : 1;
+  ctx.translate(px, py);
+  ctx.rotate(-0.2 * Math.sin(Math.PI * ease));
+  ctx.shadowColor = 'rgba(30,20,10,0.28)';
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 4;
+  picture(`assets/materials/${item.cupId}`, -size / 2, -size / 2, size, size, 8, CUP_COLORS[item.cupId] || '#d8e4ea');
+  ctx.restore();
+}
+
+function easeInOutQuad(t) {
+  return t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2;
+}
+
+function easeOutCubic(t) {
+  return 1 - (1 - t) ** 3;
+}
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+// 工具在时间 t（0~1）的位置、倾角、装料量。
+function flyPose(item, t) {
+  const { x0, y0, hx, hy } = item;
+  let px = hx;
+  let py = hy;
+  let angle = 0;
+  let alpha = 1;
+  let scale = item.scale;
+  if (t < 0.2) {
+    const u = t / 0.2;
+    px = x0;
+    py = y0 - Math.sin(Math.PI * u) * 5;
+    alpha = Math.min(1, t / 0.07);
+    scale *= 0.88 + 0.12 * u;
+  } else if (t < 0.55) {
+    const u = easeInOutQuad((t - 0.2) / 0.35);
+    px = lerp(x0, hx, u);
+    py = lerp(y0, hy, u) - Math.sin(Math.PI * u) * 26;
+    angle = 0.12 * Math.sin(Math.PI * 2 * u) * (1 - u);
+  } else if (t < 0.7) {
+    angle = item.angle * easeOutCubic((t - 0.55) / 0.15);
+  } else if (t < POUR_END) {
+    angle = item.angle * (1 + 0.05 * Math.sin((t - 0.7) * 42));
+  } else {
+    const u = (t - POUR_END) / (1 - POUR_END);
+    py = hy - 16 * u;
+    angle = item.angle * (1 - easeOutCubic(u));
+    alpha = u < 0.5 ? 1 : 1 - (u - 0.5) * 2;
+  }
+  let fill = 1;
+  if (t < 0.2) fill = easeOutCubic(t / 0.2);
+  else fill = 1 - easeInOutQuad(clamp((t - 0.66) / 0.22, 0, 1));
+  return { px, py, angle, fill, alpha, scale };
+}
+
+function lipWorld(item, pose) {
+  const [lx, ly] = rotatePoint(item.style.lip[0] * pose.scale, item.style.lip[1] * pose.scale, pose.angle);
+  return [pose.px + lx, pose.py + ly];
+}
+
+function paintFlyTool(item, t) {
+  const pose = flyPose(item, t);
+  if (t > POUR_AT + 0.1) landFly(item);
+  if (!item.splashed && t >= POUR_AT + 0.06) {
+    item.splashed = true;
+    kickSplash(420);
+  }
+  const style = item.style;
+  const liquid = style.shape === 'cup';
+  // 倒下去的东西：液体是一道水柱，固体是一粒粒落下
+  if (liquid) {
+    const env = smoothstep(clamp((t - POUR_AT) / 0.06, 0, 1)) * (1 - smoothstep(clamp((t - (POUR_END - 0.06)) / 0.06, 0, 1)));
+    if (env > 0.02) {
+      const [lx, ly] = lipWorld(item, pose);
       ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate((-18 * ease * Math.PI) / 180);
-      ctx.scale(scale, scale);
-      ctx.globalAlpha = Math.max(0.2, alpha);
-      ctx.fillStyle = 'rgba(20,16,12,0.18)';
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = item.color;
+      ctx.lineWidth = 4.4 * env * pose.scale;
       ctx.beginPath();
-      ctx.ellipse(0, 24, 14, 4, 0, 0, Math.PI * 2);
-      ctx.fill();
-      picture(`assets/tools/${item.tool}`, -20, -22, 40, 40, 8);
-      if (PACKS[item.matId]) paintPack(item.matId, -2, -10, 24, 34);
-      else picture(`assets/materials/${item.matId}`, -2, -4, 26, 26, 8, item.color);
+      ctx.moveTo(lx, ly);
+      ctx.quadraticCurveTo(lx - 3, ly + (item.y1 - ly) * 0.55, item.x1, item.y1);
+      ctx.stroke();
+      ctx.globalAlpha = 0.5 * env;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2 * pose.scale;
+      ctx.beginPath();
+      ctx.moveTo(lx + 1, ly);
+      ctx.quadraticCurveTo(lx - 2, ly + (item.y1 - ly) * 0.55, item.x1 + 1, item.y1);
+      ctx.stroke();
       ctx.restore();
     }
+  } else {
+    paintFlyGrains(item, t);
+  }
+  ctx.save();
+  ctx.globalAlpha = clamp(pose.alpha, 0, 1);
+  ctx.translate(pose.px, pose.py);
+  ctx.scale(pose.scale, pose.scale);
+  ctx.shadowColor = 'rgba(30,20,10,0.28)';
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 3;
+  paintToolSprite(item, pose, t);
+  ctx.restore();
+}
+
+// 固体料：从勺口/夹口一粒一粒落进杯里
+function paintFlyGrains(item, t) {
+  const style = item.style;
+  const n = style.grains;
+  const span = POUR_END - 0.06 - POUR_AT;
+  const g = 0.0011;
+  for (let i = 0; i < n; i += 1) {
+    const ti = POUR_AT + (n > 1 ? (i / (n - 1)) * span : 0);
+    if (t < ti) continue;
+    const start = lipWorld(item, flyPose(item, ti));
+    const seed = Math.sin((i + 1) * 12.9898 + item.t0 * 0.001) * 43758.5453;
+    const rand = seed - Math.floor(seed);
+    const tx = item.x1 + (rand - 0.5) * item.halfW * 2;
+    const fall = Math.sqrt((2 * Math.max(8, item.y1 - start[1])) / g);
+    const ms = (t - ti) * item.dur;
+    if (ms > fall) continue;
+    const k = ms / fall;
+    const x = lerp(start[0], tx, k);
+    const y = start[1] + 0.5 * g * ms * ms;
+    const r = style.grain * item.scale * (0.85 + rand * 0.3);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ms * 0.006 + i);
+    if (style.cube) {
+      ctx.fillStyle = 'rgba(232,248,255,0.92)';
+      ctx.strokeStyle = 'rgba(120,170,195,0.9)';
+      ctx.lineWidth = 0.8;
+      roundRect(-r, -r, r * 2, r * 2, 1.5);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = item.color;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r, r * 0.86, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.beginPath();
+      ctx.arc(-r * 0.3, -r * 0.3, r * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+// 画勺/量杯/夹子本身。原点在勺心/杯心；里面的料面始终保持水平。
+function paintToolSprite(item, pose, t) {
+  const st = item.style;
+  const angle = pose.angle;
+  const fill = pose.fill;
+  ctx.rotate(angle);
+  if (st.shape === 'spoon') {
+    const steel = ctx.createLinearGradient(0, -st.ry, 0, st.ry);
+    steel.addColorStop(0, '#f1f4f6');
+    steel.addColorStop(1, '#aab4bc');
+    // 柄
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#8f9aa3';
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.moveTo(st.rx * 0.75, -1);
+    ctx.lineTo(st.rx * 0.75 + st.handle, -st.handle * 0.3);
+    ctx.stroke();
+    ctx.strokeStyle = '#d7dde2';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(st.rx * 0.75, -2);
+    ctx.lineTo(st.rx * 0.75 + st.handle, -st.handle * 0.3 - 1.4);
+    ctx.stroke();
+    // 勺碗
+    const bowl = () => {
+      ctx.beginPath();
+      ctx.ellipse(0, 0, st.rx, st.ry, 0, 0, Math.PI);
+      ctx.closePath();
+    };
+    bowl();
+    ctx.fillStyle = steel;
+    ctx.fill();
+    if (fill > 0.02) {
+      ctx.save();
+      bowl();
+      ctx.clip();
+      ctx.rotate(-angle);
+      const lowest = Math.hypot(st.rx * Math.sin(angle), st.ry * Math.cos(angle));
+      const lipY = st.lip[0] * Math.sin(angle);
+      const level = lowest + fill * (lipY - lowest) - 1;
+      ctx.fillStyle = st.cube ? 'rgba(226,246,255,0.95)' : item.color;
+      ctx.fillRect(-st.rx * 2, level, st.rx * 4, st.ry * 3);
+      ctx.restore();
+      if (Math.abs(angle) < 0.3) {
+        // 水平时料堆出一个小尖
+        ctx.save();
+        ctx.fillStyle = st.cube ? 'rgba(226,246,255,0.95)' : item.color;
+        ctx.beginPath();
+        ctx.ellipse(0, -1, st.rx * 0.82, 3 + 4 * fill, 0, Math.PI, 0);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    if (st.holes) {
+      ctx.fillStyle = 'rgba(40,50,58,0.45)';
+      [[-5, 3], [0, 5.5], [5, 3], [0, 1.6]].forEach(([hx, hy]) => {
+        ctx.beginPath();
+        ctx.ellipse(hx, hy, 1.4, 1.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+    bowl();
+    ctx.strokeStyle = '#7f8a93';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    return;
+  }
+  if (st.shape === 'cup') {
+    const { w, h } = st;
+    const cupPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(-w / 2, -h / 2);
+      ctx.lineTo(w / 2, -h / 2);
+      ctx.lineTo(w * 0.36, h / 2);
+      ctx.lineTo(-w * 0.36, h / 2);
+      ctx.closePath();
+    };
+    // 把手
+    ctx.strokeStyle = 'rgba(140,160,170,0.95)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(w / 2 - 1, -h * 0.3);
+    ctx.quadraticCurveTo(w / 2 + 14, -h * 0.28, w / 2 + 11, h * 0.08);
+    ctx.quadraticCurveTo(w / 2 + 8, h * 0.26, w * 0.4, h * 0.26);
+    ctx.stroke();
+    cupPath();
+    ctx.fillStyle = 'rgba(235,245,250,0.55)';
+    ctx.fill();
+    if (fill > 0.02) {
+      ctx.save();
+      cupPath();
+      ctx.clip();
+      ctx.rotate(-angle);
+      const sin = Math.sin(angle);
+      const cos = Math.cos(angle);
+      const ys = [[-w / 2, -h / 2], [w / 2, -h / 2], [w * 0.36, h / 2], [-w * 0.36, h / 2]].map(([x, y]) => x * sin + y * cos);
+      const lowest = Math.max(...ys);
+      const lipY = -w / 2 * sin + (-h / 2) * cos;
+      const level = lowest + fill * (lipY - lowest);
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = item.color;
+      ctx.fillRect(-w * 2, level, w * 4, h * 3);
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-w * 2, level, w * 4, 1.4);
+      ctx.restore();
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+    ctx.lineWidth = 1;
+    [-0.18, 0.02, 0.22].forEach((k) => {
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.38, h * k);
+      ctx.lineTo(-w * 0.38 + 5, h * k);
+      ctx.stroke();
+    });
+    cupPath();
+    ctx.strokeStyle = 'rgba(110,135,148,0.95)';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+    return;
+  }
+  // 夹子：夹着一块料，倒的时候嘴张开，料掉下去
+  const holding = t < POUR_AT + 0.02;
+  const gap = holding ? 3 : lerp(3, 13, easeOutCubic(clamp((t - POUR_AT) / 0.08, 0, 1)));
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#8f9aa3';
+  ctx.lineWidth = 3;
+  [-1, 1].forEach((side) => {
+    ctx.beginPath();
+    ctx.moveTo(34, side * 3.5);
+    ctx.lineTo(-14, side * (gap / 2));
+    ctx.stroke();
+    ctx.fillStyle = '#c3cbd1';
+    ctx.beginPath();
+    ctx.ellipse(-14, side * (gap / 2), 5, 2.6, 0, 0, Math.PI * 2);
+    ctx.fill();
   });
+  if (holding && fill > 0.1) {
+    ctx.fillStyle = item.color;
+    roundRect(-17, -4.5, 9, 9, 3);
+    ctx.fill();
+  }
 }
 
 function paintPlay() {
