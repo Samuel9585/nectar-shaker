@@ -204,6 +204,8 @@ const state = {
   sliderTrack: null,
   focusToken: '',
   blending: false,
+  heating: null,
+  steamerRect: null,
   blendProgress: 0,
   blendTimer: null,
   shakeStart: 0,
@@ -669,6 +671,7 @@ function needsAnim() {
     || now < state.catchUntil
     || now < state.pressUntil
     || state.blending
+    || heatingActive()
     || state.pouring
     || state.fx.length > 0
     || Boolean(state.stationMotion)
@@ -743,6 +746,25 @@ function bumpLayerPop(count, delay = 0, vesselKey = 'mix') {
   // delay：勺子/量杯倒料的那一刻才让新料层长出来
   state.layerPopUntil = Date.now() + delay + 380;
   ensureAnimLoop();
+}
+
+const HEAT_DUR = 2400;
+const HEAT_FROM = 25;
+
+function heatingActive() {
+  return Boolean(state.heating) && Date.now() < state.heating.start + HEAT_DUR;
+}
+
+// 蒸汽机加热：蒸汽棒插进量杯，冒蒸汽、起泡，温度从室温一路升到目标值。
+function kickHeat(tempC) {
+  state.heating = { start: Date.now(), to: Number(tempC) || 65 };
+  ensureAnimLoop();
+  setTimeout(() => {
+    if (state.heating && Date.now() >= state.heating.start + HEAT_DUR - 30) {
+      state.heating = null;
+      render();
+    }
+  }, HEAT_DUR + 60);
 }
 
 function leaveBlend() {
@@ -884,7 +906,7 @@ function spawnCupDrop(cupId) {
 
 function beginPour() {
   const engine = state.engine;
-  if (!engine || state.pouring || !engine.canPour()) return;
+  if (!engine || state.pouring || heatingActive() || !engine.canPour()) return;
   unlockAudio();
   playFeedback('ok');
   state.pouring = true;
@@ -1062,6 +1084,7 @@ function clearFxState() {
   state.pressId = '';
   state.pressStart = 0;
   state.pressUntil = 0;
+  state.heating = null;
 }
 
 function startLevel(levelId, size) {
@@ -1662,6 +1685,10 @@ function vesselMotion(key) {
     return sampleMotion(SHAKE_KEYS, (now - state.shakeStart) / span);
   }
   if (key === 'mix' && state.blending) return sampleMotion(BLEND_KEYS, (now % 280) / 280);
+  if (key === 'mix' && heatingActive()) {
+    // 蒸汽打进去时杯子轻轻震
+    return { x: Math.sin(now / 38) * 0.9, y: Math.sin(now / 53) * 0.4, rot: 0, s: 1 };
+  }
   if (key === 'mix' && state.stirStart && now < state.stirUntil) {
     return sampleMotion(STIR_KEYS, (now - state.stirStart) / 520);
   }
@@ -1944,13 +1971,14 @@ function paintAction(engine, x, y, w, h) {
     return;
   }
   if (expected.type === 'pour') {
-    const ready = engine.canPour() && !state.pouring;
+    const heating = heatingActive();
+    const ready = engine.canPour() && !state.pouring && !heating;
     paintButton(
       x,
       y,
       w,
       h,
-      state.pouring ? '倒杯中…' : '倒入出品杯',
+      heating ? `加热中 ${heatTemp()}°` : state.pouring ? '倒杯中…' : '倒入出品杯',
       ready || state.pouring ? '#1a2e28' : 'rgba(28,42,36,0.35)',
       '#fff8ee',
       ready ? beginPour : null,
@@ -2641,6 +2669,7 @@ function paintOverview(deck, engine) {
     const padY = Math.max(3, (40 - r.h) / 2);
     hit(r.x - Math.min(padX, 5), r.y - padY, r.w + Math.min(padX, 5) * 2, r.h + padY * 2, () => openStation(key));
   });
+  state.steamerRect = spots.find((spot) => spot.key === 'steamer')?.r || null;
   const focus = spots.find((spot) => spot.key === active);
   if (focus) paintSceneGlow(focus.r);
   paintSceneLabels(spots, active, box, frame.s);
@@ -3330,10 +3359,12 @@ function paintSliderDose(dose, cardX, cardY, cardW, cardH) {
         ? engine.confirmFillSlider(item.materialId, state.sliderValue)
         : engine.confirmSlider(item.materialId, state.sliderValue, { auto: false });
     const target = engine.currentStep.expected.target;
+    const heatTo = dose.kind === 'heat' ? state.sliderValue : null;
     apply(result, {
       matId: dose.kind === 'heat' ? null : item.materialId,
       toMixer: dose.kind === 'ice' || dose.kind === 'heat' ? true : target !== '出品杯',
     });
+    if (heatTo != null && result.ok && result.advanced) kickHeat(heatTo);
   });
 }
 
@@ -3427,6 +3458,120 @@ function paintFx() {
     if (item.type === 'fly') paintFlyTool(item, t);
     if (item.type === 'cup') paintCupDrop(item, t);
   });
+  if (heatingActive()) paintHeatFx();
+}
+
+function heatProgress() {
+  if (!state.heating) return 1;
+  return clamp((Date.now() - state.heating.start) / HEAT_DUR, 0, 1);
+}
+
+function heatTemp() {
+  if (!state.heating) return 0;
+  return Math.round(lerp(HEAT_FROM, state.heating.to, easeOutCubic(clamp(heatProgress() / 0.88, 0, 1))));
+}
+
+// 蒸汽团：从 (x, y) 向上飘、变大、变淡。
+function paintSteamPuffs(x, y, spread, rise, count, intensity, tag = 0) {
+  const now = Date.now();
+  ctx.save();
+  // 浅底上白色蒸汽不显眼，加一圈淡灰的柔边
+  ctx.shadowColor = 'rgba(110,125,140,0.55)';
+  ctx.shadowBlur = 7;
+  for (let i = 0; i < count; i += 1) {
+    const phase = ((now / 1000) * 0.85 + i / count + tag * 0.37) % 1;
+    const px = x + Math.sin(i * 2.3 + phase * 5 + tag) * spread * (0.3 + phase);
+    const py = y - phase * rise;
+    const r = 3 + phase * 11;
+    ctx.globalAlpha = (1 - phase) * 0.55 * intensity;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function paintHeatFx() {
+  const mix = state.vessels.mix;
+  const t = heatProgress();
+  const intensity = Math.min(1, t * 5) * (t > 0.9 ? Math.max(0, (1 - t) * 10) : 1);
+  const now = Date.now();
+  // 操作台上真实的蒸汽机也冒气
+  const rect = state.steamerRect;
+  if (rect) paintSteamPuffs(rect.x + rect.w * 0.5, rect.y + rect.h * 0.08, rect.w * 0.6, rect.h * 0.9, 6, intensity, 1);
+  if (!mix?.body) return;
+  const body = mix.body;
+  const cx = body.x + body.w * (mix.measure ? 0.46 : 0.5);
+  const surfaceY = body.y + body.h * 0.34;
+  // 蒸汽棒：从上方伸进量杯，快结束时抽出来
+  const dip = easeOutCubic(clamp(t / 0.14, 0, 1)) * (t > 0.9 ? 1 - easeInOutQuad((t - 0.9) / 0.1) : 1);
+  const tipY = lerp(body.y - 6, body.y + body.h * 0.5, dip);
+  const wandX = cx + 3;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.shadowColor = 'rgba(30,20,10,0.25)';
+  ctx.shadowBlur = 5;
+  ctx.shadowOffsetY = 2;
+  // 软管弯向右边的蒸汽机
+  ctx.strokeStyle = '#7f8a93';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(wandX, body.y - 26);
+  ctx.quadraticCurveTo(wandX + 6, body.y - 38, wandX + 30, body.y - 36);
+  ctx.stroke();
+  // 钢棒
+  const rod = ctx.createLinearGradient(wandX - 3, 0, wandX + 3, 0);
+  rod.addColorStop(0, '#9aa5ad');
+  rod.addColorStop(0.5, '#eef2f4');
+  rod.addColorStop(1, '#8a959d');
+  ctx.strokeStyle = rod;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(wandX, body.y - 26);
+  ctx.lineTo(wandX, tipY);
+  ctx.stroke();
+  ctx.fillStyle = '#5f6a72';
+  ctx.beginPath();
+  ctx.ellipse(wandX, tipY + 1, 3.6, 2.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // 杯口蒸汽 + 杯里翻泡
+  paintSteamPuffs(cx, surfaceY - 2, body.w * 0.16, body.h * 0.34, 9, intensity, 0);
+  if (dip > 0.6) {
+    ctx.save();
+    for (let i = 0; i < 7; i += 1) {
+      const ph = ((now / 420) + i * 0.31) % 1;
+      const bx = cx + Math.sin(i * 4.1) * body.w * 0.1 + (ph - 0.5) * 4;
+      const by = surfaceY + body.h * 0.04 + Math.cos(i * 2.7) * body.h * 0.03 - ph * 6;
+      ctx.globalAlpha = (1 - ph) * 0.8 * intensity;
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(bx, by, 1.4 + ph * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // 温度读数
+  const temp = heatTemp();
+  const warm = clamp((temp - HEAT_FROM) / Math.max(1, state.heating.to - HEAT_FROM), 0, 1);
+  const label = `${temp}°`;
+  ctx.font = '700 13px sans-serif';
+  const pillW = ctx.measureText(label).width + 22;
+  const pillX = body.x + (body.w - pillW) / 2;
+  const pillY = body.y + body.h * 0.04;
+  ctx.fillStyle = `rgb(${Math.round(lerp(61, 214, warm))},${Math.round(lerp(126, 84, warm))},${Math.round(lerp(166, 52, warm))})`;
+  roundRect(pillX, pillY, pillW, 22, 11);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, pillX + pillW / 2, pillY + 11.5);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
 }
 
 function paintCupDrop(item, t) {
@@ -3736,6 +3881,7 @@ function paintPlay() {
   const engine = state.engine;
   const boxes = layout();
   state.binPos = {};
+  state.steamerRect = null;
   paintPhoto('assets/bg/counter');
   ctx.fillStyle = 'rgba(243, 232, 214, 0.28)';
   ctx.fillRect(0, 0, view.width, view.height);
